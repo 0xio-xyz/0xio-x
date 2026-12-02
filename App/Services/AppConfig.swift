@@ -1,0 +1,90 @@
+import Foundation
+import XKit
+
+enum AppConfig {
+    static func value(_ key: String) -> String {
+        let v = (Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "").trimmingCharacters(in: .whitespaces)
+        return v.hasPrefix("$(") ? "" : v
+    }
+
+    static var privyAppID: String { value("PrivyAppID") }
+    static var privyClientID: String { value("PrivyAppClientID") }
+    static var urlScheme: String { value("XURLScheme") }
+    static var passkeyDomain: String { value("XPasskeyDomain") }
+    static let networks = ["devnet", "mainnet"]
+    static let networkKey = "x.debug.network"
+
+    static var solanaNetwork: String {
+        #if DEBUG
+        if let n = DebugScene.arg("-XNetwork"), networks.contains(n) { return n }
+        if let n = UserDefaults.standard.string(forKey: networkKey), networks.contains(n) { return n }
+        #endif
+        return value("XSolanaNetwork")
+    }
+
+    static var solanaRPC: SolanaRPC? {
+        #if DEBUG
+        if solanaNetwork == "mainnet" { return mainnetRPC }
+        #endif
+        return SolanaRPC(value("XSolanaRPC"), network: value("XSolanaNetwork"))
+    }
+
+    static var mainnetRPC: SolanaRPC? { SolanaRPC(value("XSolanaRPCMainnet"), network: "mainnet") }
+    static var mainnetBetaRPC: SolanaRPC? { SolanaRPC(value("XSolanaRPCMainnetBeta"), network: "mainnet") }
+
+    static var mainnetWSS: URL? {
+        guard let u = URL(string: value("XSolanaWSSMainnet")), u.scheme?.lowercased() == "wss", u.host != nil else { return nil }
+        return u
+    }
+
+    static func scopeNetwork(_ c: Catalog) -> String {
+        #if DEBUG
+        let n = solanaNetwork
+        return n.isEmpty ? c.network.id : "solana-" + n
+        #else
+        c.network.id
+        #endif
+    }
+
+    static var prices: PricesClient? { PricesClient(value("XPricesURL")) }
+
+    static let googleSignIn = false
+
+    static var invitesRequired: Bool {
+        #if DEBUG
+        !ProcessInfo.processInfo.arguments.contains("-XNoInvite")
+        #else
+        true
+        #endif
+    }
+
+    static var waitlist: WaitlistClient? { WaitlistClient(value("XWaitlistURL")) }
+
+    static func makeInvites(mock: Bool) -> (any InviteService)? {
+        if mock {
+            #if DEBUG
+            return MockInvites(joined: ProcessInfo.processInfo.arguments.contains("-XInvited"))
+            #else
+            return MockInvites()
+            #endif
+        }
+        return InvitesClient(value("XInvitesURL"))
+    }
+
+    static func makeAuth() -> any AuthService {
+        let id = privyAppID, client = privyClientID
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-XMockAuth") {
+            print("0xio X: mock sign in (forced)")
+            return MockAuthService(newUser: ProcessInfo.processInfo.arguments.contains("-XNewUser"))
+        }
+        #endif
+        guard !id.isEmpty, !client.isEmpty else {
+            #if DEBUG
+            print("0xio X: Privy app id or app client id missing, using mock sign in")
+            #endif
+            return MockAuthService(newUser: ProcessInfo.processInfo.arguments.contains("-XNewUser"))
+        }
+        return PrivyAuthService(appID: id, clientID: client, urlScheme: urlScheme, relyingParty: passkeyDomain)
+    }
+}

@@ -1,0 +1,4 @@
+#include? "Privy.xcconfig"
+#include? "Solana.xcconfig"
+#include? "Prices.xcconfig"
+#include? "Invites.xcconfig"

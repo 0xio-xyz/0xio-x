@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PrivyAppID</key>
+	<string>$(PRIVY_APP_ID)</string>
+	<key>PrivyAppClientID</key>
+	<string>$(PRIVY_APP_CLIENT_ID)</string>
+	<key>XPasskeyDomain</key>
+	<string>$(X_PASSKEY_DOMAIN)</string>
+	<key>XSolanaRPC</key>
+	<string>$(SOLANA_RPC)</string>
+	<key>XSolanaRPCMainnet</key>
+	<string>$(X_SOLANA_RPC_MAINNET)</string>
+	<key>XSolanaRPCMainnetBeta</key>
+	<string>$(X_SOLANA_RPC_MAINNET_BETA)</string>
+	<key>XSolanaWSSMainnet</key>
+	<string>$(X_SOLANA_WSS_MAINNET)</string>
+	<key>XSolanaNetwork</key>
+	<string>$(SOLANA_NETWORK)</string>
+	<key>XPricesURL</key>
+	<string>$(X_PRICES)</string>
+	<key>XInvitesURL</key>
+	<string>$(X_INVITES_URL)</string>
+	<key>XWaitlistURL</key>
+	<string>$(X_WAITLIST_URL)</string>
+	<key>XURLScheme</key>
+	<string>$(X_URL_SCHEME)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(X_URL_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Paper</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<false/>
+	</dict>
+</dict>
+</plist>

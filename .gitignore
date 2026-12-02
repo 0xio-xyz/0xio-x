@@ -1,0 +1,15 @@
+.DS_Store
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+build/
+privy.md
+Config/Privy.xcconfig
+*.p8
+Config/Solana.xcconfig
+Config/Prices.xcconfig
+invites-admin.md
+Config/Invites.xcconfig
+tokens-api.md

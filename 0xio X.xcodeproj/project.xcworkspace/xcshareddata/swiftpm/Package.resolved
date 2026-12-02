@@ -1,0 +1,15 @@
+{
+  "originHash" : "9141a449775c6bfccccbc56a9db10ffeac25089bb3c79bc62fb0b9f007ddd2a5",
+  "pins" : [
+    {
+      "identity" : "privy-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/privy-io/privy-ios",
+      "state" : {
+        "revision" : "41671cb935b690e1c996fa27698fb57c7cfff1df",
+        "version" : "2.19.0"
+      }
+    }
+  ],
+  "version" : 3
+}

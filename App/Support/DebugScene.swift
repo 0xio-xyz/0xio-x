@@ -1,0 +1,151 @@
+#if DEBUG
+import Foundation
+import PrivySDK
+import XKit
+
+enum DebugScene {
+    static func apply(to model: AppModel) async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-XScene"), i + 1 < args.count else { return }
+        let scene = args[i + 1]
+        guard !["login", "email", "code", "passkey", "invite", "waitlist", "listed"].contains(scene) else { return }
+        let u = AuthUser(id: "debug", method: .email, email: MockAuthService.email, displayName: "Nara", address: MockMarketProvider.address, created: false)
+        await model.signedIn(u)
+        if args.contains("-XNoPrices") { model.catalogFailed = true }
+        if args.contains("-XRisky"), !model.portfolio.positions.isEmpty { model.portfolio.positions[0].margin = 120 }
+        if args.contains("-XEmpty") { model.portfolio = .empty }
+        switch Self.arg("-XLendAcct") {
+        case "d":
+            model.portfolio.supplied = ["USDC": 1500]; model.portfolio.borrowed = [:]; model.portfolio.collateral = ["USDC"]
+            model.portfolio.lendEarned = 18.06; model.portfolio.lendPaid = 0; model.portfolio.cash = 820.5
+        case "f":
+            model.portfolio.supplied = [:]; model.portfolio.borrowed = [:]; model.portfolio.collateral = []
+            model.portfolio.lendEarned = 0; model.portfolio.lendPaid = 0
+        default: break
+        }
+        switch scene {
+        case "trade": model.tab = .trade
+        case "chooser": model.tab = .trade; model.sheet = .chooser("NVDA")
+        case "perp": model.tab = .trade; model.pushes = [.perp(Self.arg("-XMkt") ?? "SOL")]
+        case "perp-stock": model.tab = .trade; model.pushes = [.perp("TSLA")]
+        case "spot": model.tab = .trade; model.pushes = [.perp("NVDA")]; model.sheet = .spot("NVDA", .buy)
+        case "review": model.tab = .trade; model.pushes = [.perp("SOL")]; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 5, type: .market, limit: nil))
+        case "predict": model.tab = .predict
+        case "predict-claim": model.tab = .profile; model.sheet = .confirm(.claimPrediction(market: "btc58"))
+        case "predict-market": model.tab = .predict; model.pushes = [.predictMarket(Self.arg("-XMkt") ?? "sol70")]
+        case "predict-buy": model.tab = .predict; model.pushes = [.predictMarket(Self.arg("-XMkt") ?? "sol70")]; model.sheet = .predict(Self.arg("-XMkt") ?? "sol70", .yes)
+        case "predict-review": model.tab = .predict; model.pushes = [.predictMarket("sol70")]; model.sheet = .confirm(.predict(market: "sol70", side: .yes, usdc: 100))
+        case "lend": model.tab = .lend
+        case "lend-positions": model.tab = .lend; model.pushes = [.lendPositions]
+        case "lend-market": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "USDC")]
+        case "lend-sheet": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "USDC")]; model.sheet = .lend(LendSide(rawValue: Self.arg("-XSide") ?? "borrow") ?? .borrow, Self.arg("-XMkt") ?? "USDC")
+        case "lend-pick": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "ETH")]; model.sheet = .collateralPick(Self.arg("-XMkt") ?? "ETH")
+        case "lend-collat": model.tab = .lend; model.pushes = [.lendMarket("SOL")]; model.sheet = .confirm(.setCollateral(symbol: "SOL", on: false))
+        case "borrow": model.tab = .lend; model.sheet = .lend(.borrow, "USDC")
+        case "cash": model.sheet = .cash
+        case "cashout": model.tab = .profile; model.sheet = .cashOut
+        case "private": model.sheet = .shield(.send, "USDC")
+        case "private-review": model.sheet = .confirm(.shield(kind: .send, symbol: "USDC", amount: 80, recipient: model.catalog?.recipients.first))
+        case "profile": model.tab = .profile
+        case "margin": model.tab = .profile; if let p = model.portfolio.positions.first { model.sheet = .margin(p.id) }
+        case "notifications": model.tab = .profile; model.pushes = [.notifications]
+        case "ask": model.tab = .trade; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 10, type: .market, limit: nil))
+        case "island":
+            try? await Task.sleep(for: .seconds(2))
+            if let c = model.catalog, let (p, r) = LiveRisk.nearest(model.allPositions, prices: model.prices, catalog: c) {
+                model.alerts.show(.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation))
+            }
+        default: break
+        }
+    }
+
+    static func arg(_ k: String) -> String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: k), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+
+    static func probeIfAsked(_ model: AppModel) async {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-XRPCProbe") {
+            for _ in 0..<40 where model.user == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            let address = model.user?.address ?? MockMarketProvider.address
+            let devnet = SolanaRPC(AppConfig.value("XSolanaRPC"), network: AppConfig.value("XSolanaNetwork"))
+            let targets: [(String, SolanaRPC?)] = [("devnet", devnet), ("mainnet", AppConfig.mainnetRPC), ("mainnet beta", AppConfig.mainnetBetaRPC)]
+            note("XRPC active " + AppConfig.solanaNetwork + (AppConfig.mainnetWSS == nil ? "" : " wss set"))
+            for (name, rpc) in targets {
+                guard let rpc else { note("XRPC " + name + " not configured"); continue }
+                let tag = "XRPC " + name + " "
+                do { note(tag + "getHealth " + (try await rpc.health())) } catch { note(tag + "getHealth failed: " + rpc.redact(String(describing: error))) }
+                do { note(tag + "getSlot " + String(try await rpc.slot())) } catch { note(tag + "getSlot failed: " + rpc.redact(String(describing: error))) }
+                do {
+                    let b = try await rpc.balance(address)
+                    note(tag + "getBalance " + SolanaAddress.middleCut(address, keep: 4) + " " + String(SolanaRPC.sol(b)) + " SOL")
+                } catch { note(tag + "getBalance failed: " + rpc.redact(String(describing: error))) }
+                if name == "devnet" {
+                    do { let h = try await rpc.latestBlockhash(); note(tag + "getLatestBlockhash height " + String(h.lastValidBlockHeight)) } catch { note(tag + "getLatestBlockhash failed: " + rpc.redact(String(describing: error))) }
+                }
+            }
+            return
+        }
+        if args.contains("-XPasskeyProbe"), let svc = model.auth as? PrivyAuthService {
+            note("XPASSKEY start login")
+            do {
+                _ = try await svc.privy.passkey.login(relyingParty: svc.relyingParty)
+                note("XPASSKEY login ok")
+            } catch {
+                note("XPASSKEY login failed: " + AuthFailure.redact(String(reflecting: error)) + " -> \(PrivyAuthService.classify(error))")
+                note("XPASSKEY start signup")
+                do {
+                    _ = try await svc.privy.passkey.signup(relyingParty: svc.relyingParty, displayName: nil)
+                    note("XPASSKEY signup ok")
+                } catch {
+                    note("XPASSKEY signup failed: " + AuthFailure.redact(String(reflecting: error)) + " -> \(PrivyAuthService.classify(error))")
+                }
+            }
+            return
+        }
+        if args.contains("-XAppleProbe"), let svc = model.auth as? PrivyAuthService {
+            note("XAPPLE start")
+            do {
+                let user = try await svc.privy.oAuth.login(with: .apple, appUrlScheme: svc.urlScheme)
+                note("XAPPLE ok " + (user.id.isEmpty ? "" : "user"))
+            } catch {
+                note("XAPPLE failed: " + AuthFailure.redact(String(reflecting: error)) + " -> \(PrivyAuthService.classify(error))")
+            }
+            return
+        }
+        guard let i = args.firstIndex(of: "-XPrivyProbe") else { return }
+        note("XPROBE start")
+        await probe(model, email: i + 1 < args.count ? args[i + 1] : "probe@example.com")
+    }
+
+    nonisolated(unsafe) static var grid = ""
+
+    static func noteGrid(_ cols: Int, _ rows: Int) {
+        let g = "\(cols)x\(rows)"
+        guard g != grid else { return }
+        grid = g
+        note("XGRID \(cols) cols \(rows) rows split \(TickerGrid.readoutRows)/\(TickerGrid.gapRows)/\(rows - TickerGrid.readoutRows - TickerGrid.gapRows)")
+    }
+
+    static func note(_ s: String) {
+        NSLog("%@", s)
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("probe.txt")
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        try? (old + s + "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    static func probe(_ model: AppModel, email: String) async {
+        guard !model.auth.isMock else { note("XPROBE mock auth, config incomplete"); return }
+        let restored = await model.auth.restore()
+        note("XPROBE ready, session " + (restored == nil ? "none" : "found"))
+        do {
+            try await model.auth.sendCode(to: email)
+            note("XPROBE ok: code sent")
+        } catch {
+            note("XPROBE failed: \(error)")
+        }
+    }
+}
+#endif

@@ -1,0 +1,11 @@
+{
+  "name": "0xio-x-push",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --no-warnings test/*.test.js",
+    "dev": "npx wrangler@4 dev --test-scheduled",
+    "deploy": "npx wrangler@4 deploy",
+    "channels": "node scripts/channels.mjs"
+  }
+}

@@ -1,0 +1,141 @@
+import SwiftUI
+import XKit
+
+struct HomeSections: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let edit = model.homeEditing
+        ReorderStack(ids: model.signals.settings.sections, spacing: 18, enabled: edit, mode: .handle, demoName: "sections", commit: { o in model.signals.update { $0.sections = o } }) { s, dragging, g in
+            SectionBlock(section: s, edit: edit, handle: g)
+                .background { if edit { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(dragging ? X.paper : X.ink.opacity(0.04)) } }
+        }
+    }
+}
+
+struct SectionBlock: View {
+    let section: HomeSection
+    let edit: Bool
+    let handle: AnyGesture<Void>?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(section.name).font(.x(20, .heavy)).lineLimit(1)
+                Spacer(minLength: 8)
+                if section == .positions { SortPill() }
+                if edit, let handle {
+                    DragHandle().gesture(handle).padding(.trailing, -10).accessibilityLabel("Move " + section.name)
+                }
+            }
+            .frame(minHeight: 32)
+            switch section {
+            case .total: HomeTotal(compact: true)
+            case .positions: PositionList(edit: edit)
+            case .market: HomeTiles()
+            }
+        }
+        .padding(.horizontal, edit ? 8 : 0)
+        .padding(.top, edit ? 6 : 0)
+        .padding(.bottom, edit ? 10 : 0)
+    }
+}
+
+struct SortPill: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let st = model.signals.settings
+        Menu {
+            Picker("Sort", selection: Binding(get: { st.positionSort }, set: { v in model.signals.update { $0.positionSort = v } })) {
+                ForEach(PositionSort.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            Toggle("Pin red to the top", isOn: Binding(get: { st.pinRed }, set: { v in model.signals.update { $0.pinRed = v } }))
+        } label: {
+            HStack(spacing: 6) {
+                Text(st.positionSort.label).font(.x(15, .semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(X.ink)
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(X.card, in: Capsule())
+        }
+        .accessibilityLabel("Sort positions")
+        .accessibilityValue(st.positionSort.label)
+    }
+}
+
+struct PositionLine: Identifiable {
+    let position: Position
+    let odds: Double?
+    let level: OddsLevel
+    let distance: Double
+    let pnl: Double
+    var id: String { position.id }
+}
+
+struct PositionList: View {
+    let edit: Bool
+    @Environment(AppModel.self) private var model
+
+    var lines: [PositionLine] {
+        guard let c = model.catalog else { return [] }
+        return model.portfolio.positions.compactMap { p in
+            let mark = model.prices[p.symbol]
+            guard let r = LiveRisk.of(p, mark: mark, maintenance: c.asset(p.symbol)?.maintenance ?? 0.05) else { return nil }
+            let o = model.withOdds(p, r)
+            return PositionLine(position: p, odds: o.odds, level: OddsLevel(o.level), distance: r.distance, pnl: PerpMath.pnl(side: p.side, size: p.size, entry: p.entry, mark: mark))
+        }
+    }
+
+    var body: some View {
+        let st = model.signals.settings, all = lines
+        let ranks = all.map { PositionRank(id: $0.id, odds: $0.odds, distance: $0.distance, size: $0.position.size * $0.position.entry, pnl: $0.pnl, red: $0.level == .hi) }
+        let ids = PositionRank.order(ranks, sort: st.positionSort, manual: st.positionOrder, pin: st.pinRed)
+        let by = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        if !ids.isEmpty {
+            ReorderStack(ids: ids, spacing: 0, enabled: edit && st.positionSort == .manual, mode: .handle, demoName: "positions", commit: { o in
+                model.signals.update { $0.positionOrder = o; $0.positionSort = .manual }
+            }) { id, dragging, g in
+                if let l = by[id] { PositionLineRow(line: l, handle: g, lifted: dragging) }
+            }
+            .background(RaisedShape(radius: 16, small: true))
+            .clipShape(RoundedRectangle(cornerRadius: edit ? 0 : 16, style: .continuous))
+        }
+    }
+}
+
+struct PositionLineRow: View {
+    let line: PositionLine
+    let handle: AnyGesture<Void>?
+    let lifted: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let p = line.position, red = line.level == .hi
+        Button { model.openPerp(p.symbol) } label: {
+            HStack(spacing: 10) {
+                CoinIcon(symbol: p.symbol, size: 26)
+                Text(p.symbol + " " + Format.leverageShort((p.leverage * 10).rounded() / 10) + " " + p.side.rawValue)
+                    .font(.x(15, .bold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                Text(line.odds.map(OddsMath.percent) ?? LiveRisk.percent(line.distance))
+                    .font(.x(15, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                    .foregroundStyle(red ? X.paper : line.odds == nil ? X.muted : line.level == .md ? X.down : X.ink)
+                    .frame(width: 52, alignment: .trailing)
+                    .accessibilityLabel(line.odds == nil ? "to liquidation" : "liquidation odds 24h")
+                Text(Format.signedUSD(line.pnl)).font(.x(15, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                    .foregroundStyle(red ? X.paper : line.pnl < 0 ? X.down : X.up)
+                    .frame(width: 76, alignment: .trailing)
+                if let handle { DragHandle(light: red).gesture(handle).padding(.trailing, -10).accessibilityLabel("Reorder " + p.symbol) }
+            }
+            .foregroundStyle(red ? X.paper : X.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 52)
+            .background {
+                if red { Rectangle().fill(X.down) } else if lifted { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(X.raise) }
+            }
+            .animation(DragFeel.glide, value: red)
+        }
+        .buttonStyle(RowPress())
+    }
+}

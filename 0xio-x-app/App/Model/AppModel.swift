@@ -1,0 +1,571 @@
+import Foundation
+import Network
+import SwiftUI
+import WidgetKit
+import XKit
+
+enum Tab: Int, CaseIterable { case home, trade, predict, lend, profile }
+
+enum Push: Equatable {
+    case perp(String)
+    case notifications
+    case lendPositions
+    case lendMarket(String)
+    case predictMarket(String)
+}
+
+enum SheetRoute: Identifiable, Equatable {
+    case chooser(String)
+    case spot(String, SpotSide)
+    case lend(LendSide, String)
+    case collateralPick(String)
+    case deposit(String, collateral: Bool)
+    case cash
+    case cashOut
+    case shield(PrivateKind, String)
+    case confirm(MoneyAction)
+    case margin(String)
+    case predict(String, Outcome)
+
+    var id: String {
+        switch self {
+        case .chooser(let s): "chooser-\(s)"
+        case .spot(let s, let d): "spot-\(s)-\(d)"
+        case .lend(let k, let s): "lend-\(k)-\(s)"
+        case .collateralPick(let s): "pick-" + s
+        case .deposit(let s, let c): "deposit-\(s)-\(c)"
+        case .cash: "cash"
+        case .cashOut: "cashout"
+        case .shield(let k, let s): "shield-\(k)-\(s)"
+        case .confirm: "confirm"
+        case .margin(let p): "margin-" + p
+        case .predict(let m, let o): "predict-" + m + "-" + o.rawValue
+        }
+    }
+}
+
+
+@MainActor @Observable
+final class AppModel {
+    enum Phase { case launch, auth, main }
+
+    var phase: Phase = .launch
+    var catalog: Catalog?
+    var feed: PriceFeed?
+    var portfolio: Portfolio = .empty
+    var user: AuthUser?
+    var scope: Scope?
+    var online = true
+    var now = Date()
+    var tab: Tab = .home
+    var pushes: [Push] = []
+    var sheet: SheetRoute?
+    var privateShown = false
+    var lastAddedPosition: String?
+    #if MOCK
+    var practice = true
+    #else
+    var practice = false
+    #endif
+    var practicePortfolio: Portfolio = .empty
+    var watchlist: [String] = []
+    var lendMarkets: [LendMarket] = []
+    var lendFailed = false
+    var predictMarkets: [PredictMarket] = []
+    var predictFailed = false
+    var predictLoaded = false
+    var inviteMe: InviteMe?
+    var gateSession: AuthSession?
+    let alerts = AlertCenter()
+    let logos = LogoStore()
+    let market: MarketBoard
+    let live: LiveActivities
+    let signals = SignalBoard()
+    let islands: SignalIslands
+    var homeDetail: HomeTile?
+    var homeEditing = false
+    var homeSettings: HomeTile?
+
+    let provider: any MarketProvider
+    let lending: any LendingDataSource
+    let prediction: any PredictionDataSource
+    let auth: any AuthService
+    let engine: any TradeEngine
+    let invites: (any InviteService)?
+    private var feedTask: Task<Void, Never>?
+    private var catalogTask: Task<Void, Never>?
+    private var mockAlertsTask: Task<Void, Never>?
+    var catalogFailed = false
+    var liveFailed = false
+    private var liveAt = Date.distantPast
+    private var historyAt = Date.distantPast
+    private let monitor = NWPathMonitor()
+
+    init(provider: any MarketProvider, lending: any LendingDataSource, prediction: any PredictionDataSource, auth: any AuthService, engine: any TradeEngine) {
+        self.provider = provider
+        self.lending = lending
+        self.prediction = prediction
+        self.auth = auth
+        self.engine = engine
+        invites = AppConfig.makeInvites(mock: auth.isMock)
+        let sink = AppConfig.push(auth: auth)
+        live = LiveActivities(sink: sink)
+        islands = SignalIslands(sink: sink)
+        #if MOCK
+        let preview = PreviewMarketData(base: PublicMarketData())
+        if let live = provider as? LiveMarketProvider {
+            market = MarketBoard(source: LiveMarketData(base: preview, client: live.client))
+        } else {
+            market = MarketBoard(source: preview)
+        }
+        #else
+        if let live = provider as? LiveMarketProvider {
+            market = MarketBoard(source: LiveMarketData(base: PublicMarketData(), client: live.client))
+        } else {
+            market = MarketBoard(source: PublicMarketData())
+        }
+        #endif
+        signals.onPoll = { [weak self] s, e in self?.signalsPolled(s, e) }
+        signals.onSettings = { [weak self] _, _ in self?.syncIslands([]) }
+    }
+
+    func signalsPolled(_ s: Scope, _ events: [AlertEvent]) {
+        guard scope == s else { return }
+        for e in events { alerts.post(e, bound: s, active: isActive) }
+        watchRisk()
+        syncIslands(events)
+        signals.saveLogos(logos)
+    }
+
+    func syncIslands(_ events: [AlertEvent]) {
+        guard scope != nil else { return }
+        Task { await islands.sync(signals, positionLive: live.running, events: events) }
+    }
+
+    static func live() -> AppModel {
+        #if MOCK
+        AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: MockMarketProvider(), client: $0) } ?? MockMarketProvider(),
+                 lending: MockLending(), prediction: MockPrediction(), auth: AppConfig.makeAuth(), engine: MockEngine())
+        #else
+        AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: ReleaseMarketProvider(), client: $0) } ?? UnavailableProvider(), lending: UnavailableLending(), prediction: UnavailablePrediction(), auth: AppConfig.makeAuth(), engine: UnavailableEngine())
+        #endif
+    }
+
+    var prices: Prices { feed?.priceList ?? Prices([:]) }
+    var tick: Int { feed?.tick ?? 0 }
+
+
+    var quotes: Quotes? {
+        guard let c = catalog else { return nil }
+        return Quotes(catalog: c, prices: prices, portfolio: portfolio, lend: lendMarkets, predict: predictMarkets)
+    }
+
+    var perpQuotes: Quotes? {
+        guard let c = catalog else { return nil }
+        return Quotes(catalog: c, prices: prices, portfolio: practice ? practicePortfolio : portfolio, lend: lendMarkets)
+    }
+
+    var perpPortfolio: Portfolio { practice ? practicePortfolio : portfolio }
+
+    func usesPractice(_ a: MoneyAction) -> Bool {
+        switch a {
+        case .perp, .cancelOrder: practice
+        case .closePosition(let id), .addMargin(let id, _): practicePortfolio.positions.contains { $0.id == id }
+        default: false
+        }
+    }
+
+    func quotes(for a: MoneyAction) -> Quotes? {
+        guard usesPractice(a) else { return quotes }
+        return catalog.map { Quotes(catalog: $0, prices: prices, portfolio: practicePortfolio, lend: lendMarkets) }
+    }
+
+    func toggleWatch(_ s: String) {
+        if let i = watchlist.firstIndex(of: s) { watchlist.remove(at: i) } else { watchlist.append(s) }
+        if let sc = scope { UserDefaults.standard.set(watchlist, forKey: sc.key("watchlist")) }
+    }
+
+    func start() async {
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in self?.online = path.status == .satisfied }
+        }
+        monitor.start(queue: DispatchQueue(label: "x.net"))
+        await loadCatalog()
+        if catalog == nil { retryCatalog() }
+        if let u = await auth.restore() {
+            if await needsInvite(u.id) {
+                gateSession = AuthSession(userID: u.id, method: u.method, email: u.email, displayName: u.displayName, existingAddress: u.address)
+            } else {
+                await signedIn(u)
+            }
+        }
+    }
+
+    var inviteNetwork: String { catalog.map(AppConfig.scopeNetwork) ?? "solana-" + AppConfig.solanaNetwork }
+
+    func inviteKey(_ userID: String) -> String { ["invites", inviteNetwork, userID].joined(separator: ":") }
+
+    func cachedInvites(_ userID: String) -> InviteMe? {
+        UserDefaults.standard.data(forKey: inviteKey(userID)).flatMap { try? JSONDecoder().decode(InviteMe.self, from: $0) }
+    }
+
+    func storeInvites(_ m: InviteMe, _ userID: String) {
+        guard m.joined, let d = try? JSONEncoder().encode(m) else { return }
+        UserDefaults.standard.set(d, forKey: inviteKey(userID))
+    }
+
+    func needsInvite(_ userID: String) async -> Bool {
+        guard AppConfig.invitesRequired else { return false }
+        if cachedInvites(userID)?.joined == true { return false }
+        guard let svc = invites, let m = try? await authorized({ try await svc.me(token: $0) }) else { return true }
+        storeInvites(m, userID)
+        return !m.joined
+    }
+
+    func authorized<T: Sendable>(_ call: (String) async throws -> T) async throws -> T {
+        do { return try await call(try await auth.accessToken()) } catch InviteError.unauthorized {
+            return try await call(try await auth.accessToken())
+        }
+    }
+
+    func checkInvite(_ code: String) async -> InviteCheck {
+        guard let svc = invites else { return .offline }
+        do { return try await authorized { try await svc.check(code, token: $0) } } catch { return .offline }
+    }
+
+    func redeemInvite(_ code: String, session: AuthSession) async -> InviteCheck {
+        guard let svc = invites else { return .offline }
+        var address = session.existingAddress
+        if address == nil { address = try? await auth.prepareWallet(session).address }
+        guard let a = address, SolanaAddress.isValid(a) else { return .offline }
+        do { return try await authorized { try await svc.redeem(code, address: a, token: $0) } } catch { return .offline }
+    }
+
+    func syncInvites(_ u: AuthUser) async {
+        guard let svc = invites else { return }
+        inviteMe = cachedInvites(u.id)
+        guard let m = try? await authorized({ try await svc.me(token: $0) }), user?.id == u.id else { return }
+        inviteMe = m
+        storeInvites(m, u.id)
+    }
+
+    var pricesUnavailable: Bool { catalogFailed || liveFailed || !online }
+
+    func loadCatalog() async {
+        do {
+            let c = try await provider.catalog()
+            catalog = c
+            if feed == nil { feed = PriceFeed(catalog: c) }
+            catalogFailed = false
+            runFeed()
+        } catch {
+            #if DEBUG
+            print("0xio X prices: \(error)")
+            #endif
+            catalogFailed = true
+        }
+    }
+
+    func retryCatalog() {
+        catalogTask?.cancel()
+        catalogTask = Task { [weak self] in
+            var delay = 2.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled else { return }
+                await self.loadCatalog()
+                if self.catalog != nil { return }
+                delay = min(60, delay * 2)
+            }
+        }
+    }
+
+    func runFeed() {
+        feedTask?.cancel()
+        feedTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.now = Date()
+                var delay = 1500
+                if let live = self.provider as? LiveMarketProvider {
+                    if self.online { await self.poll(live) }
+                } else if self.online, var f = self.feed {
+                    delay = f.step()
+                    self.feed = f
+                    self.watchRisk()
+                }
+                try? await Task.sleep(for: .milliseconds(delay))
+            }
+        }
+    }
+
+    func poll(_ live: LiveMarketProvider) async {
+        let now = Date()
+        if now.timeIntervalSince(liveAt) >= 15 {
+            liveAt = now
+            do {
+                let q = try await live.client.prices()
+                if var f = feed { f.apply(q.quotes); feed = f }
+                if let c = catalog { logos.update(q.quotes, network: c.network.id, client: live.client) }
+                if let c = catalog { publishWidgets(q, network: c.network.id) }
+                liveFailed = q.stale
+                watchRisk()
+            } catch {
+                liveFailed = true
+            }
+        }
+        if now.timeIntervalSince(historyAt) >= 300, let c = catalog {
+            historyAt = now
+            Task { [weak self] in await self?.loadHistory(live, c) }
+        }
+    }
+
+    private var widgetsAt = Date.distantPast
+
+    func publishWidgets(_ q: LivePrices, network: String) {
+        let cache = WidgetCache(suite: AppConfig.value("XAppGroup"))
+        var snap = WidgetFeed.snapshot(q, market: nil, charts: [:], network: network, at: Date())
+        if let old = cache.load(network) { snap.market = old.market; snap.charts = old.charts }
+        cache.save(snap)
+        guard Date().timeIntervalSince(widgetsAt) > 300 else { return }
+        widgetsAt = Date()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func loadHistory(_ live: LiveMarketProvider, _ c: Catalog) async {
+        await withTaskGroup(of: (String, ChartRange, LiveChart?).self) { g in
+            for a in c.assets { for r in ChartRange.allCases { g.addTask { (a.symbol, r, try? await live.chart(a.symbol, r, network: c.network.id)) } } }
+            for await (s, r, chart) in g {
+                guard let chart, catalog?.network == c.network, var f = feed else { continue }
+                f.applyHistory(s, chart.points, range: r)
+                feed = f
+            }
+        }
+    }
+
+    func signedIn(_ u: AuthUser) async {
+        guard let c = catalog else { user = u; gateSession = nil; phase = .main; Task { await syncInvites(u) }; return }
+        let s = Scope(network: AppConfig.scopeNetwork(c), address: u.address)
+        user = u
+        scope = s
+        alerts.load(s)
+        market.start(s)
+        signals.start(s, network: c.network.id)
+        homeEditing = false
+        homeSettings = nil
+        homeDetail = nil
+        await alerts.refreshPermission()
+        portfolio = .empty
+        practicePortfolio = .empty
+        if let p = try? await provider.portfolio(for: s, isNew: u.created), scope == s { portfolio = p }
+        if let p = try? await provider.practicePortfolio(for: s), scope == s { practicePortfolio = p }
+        lendMarkets = []
+        lendFailed = false
+        do { let m = try await lending.markets(for: s); if scope == s { lendMarkets = m } } catch { lendFailed = true }
+        await loadPredict(s)
+        if let saved = UserDefaults.standard.stringArray(forKey: s.key("watchlist")) { watchlist = saved }
+        else if let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
+        tab = .home
+        pushes = []
+        gateSession = nil
+        phase = .main
+        Task { await syncInvites(u) }
+        #if MOCK
+        runMockAlerts()
+        #endif
+    }
+
+    #if DEBUG
+    func switchNetwork(_ n: String) async {
+        guard AppConfig.networks.contains(n), n != AppConfig.solanaNetwork else { return }
+        UserDefaults.standard.set(n, forKey: AppConfig.networkKey)
+        sheet = nil
+        if let u = user { await signedIn(u); tab = .profile }
+    }
+    #endif
+
+    func loadPredict(_ s: Scope) async {
+        predictMarkets = []
+        predictFailed = false
+        predictLoaded = false
+        do { let m = try await prediction.markets(for: s); if scope == s { predictMarkets = m } } catch { if scope == s { predictFailed = true } }
+        if scope == s { predictLoaded = true }
+    }
+
+    func predictMarket(_ id: String) -> PredictMarket? { predictMarkets.first { $0.id == id } }
+
+    func openPredictMarket(_ id: String) {
+        guard pushes.last != .predictMarket(id) else { return }
+        withAnimation(X.sheetMove) { pushes.append(.predictMarket(id)) }
+    }
+
+    func logout() async {
+        sheet = nil
+        mockAlertsTask?.cancel()
+        live.signOut()
+        islands.endAll()
+        signals.stop()
+        alerts.clear()
+        market.stop()
+        await auth.logout()
+        user = nil
+        scope = nil
+        portfolio = .empty
+        practicePortfolio = .empty
+        lendMarkets = []
+        predictMarkets = []
+        watchlist = []
+        privateShown = false
+        pushes = []
+        inviteMe = nil
+        gateSession = nil
+        phase = .auth
+    }
+
+    func submit(_ action: MoneyAction, scope bound: Scope?, step: @escaping @MainActor @Sendable (Int) -> Void) async throws {
+        guard let q = quotes(for: action), let bound else { throw EngineError.unavailable }
+        try scope?.assertSame(bound)
+        let toPractice = usesPractice(action)
+        let result = try await engine.submit(action, quotes: q, step: step)
+        try scope?.assertSame(bound)
+        if case let .predict(id, side, v) = action, let t = q.predictQuote(id, side, usdc: v), let i = predictMarkets.firstIndex(where: { $0.id == id }) {
+            predictMarkets[i].price = side == .yes ? t.priceAfter : 1 - t.priceAfter
+            predictMarkets[i].volume += v
+        }
+        withAnimation(X.easeOut) {
+            if toPractice { practicePortfolio = result } else { portfolio = result }
+        }
+        if case .perp(_, _, _, _, .market, _) = action { lastAddedPosition = result.positions.first?.id }
+    }
+
+    var isActive: Bool { UIApplication.shared.applicationState == .active }
+
+    var allPositions: Portfolio {
+        var p = portfolio
+        p.positions += practicePortfolio.positions
+        return p
+    }
+
+    var liveRisk: (Position, LiveRisk)? {
+        guard let c = catalog, scope != nil, alerts.settings.isOn(.risk) else { return nil }
+        return LiveRisk.nearest(allPositions, prices: prices, catalog: c)
+    }
+
+    func watchRisk() {
+        guard let c = catalog, let s = scope else { live.endAll(); return }
+        let near = LiveRisk.nearest(allPositions, prices: prices, catalog: c).map { p, r in (p, withOdds(p, r)) }
+        live.sync(scope: s, position: near?.0, risk: near?.1, registration: near.flatMap { registration(s, $0.0, $0.1) }, enabled: alerts.settings.isOn(.risk))
+        if let (p, r) = near {
+            let e = AlertEvent.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation)
+            if alerts.watch(e, near: r.distance < 0.05, clear: r.distance > 0.07) { alerts.post(e, bound: s, active: isActive) }
+        }
+        if let h = LendMath.health(portfolio, prices, c, lendMarkets) {
+            let e = AlertEvent.healthDropping(health: h)
+            if alerts.watch(e, near: h < 1.2, clear: h > 1.3) { alerts.post(e, bound: s, active: isActive) }
+        }
+    }
+
+    func withOdds(_ p: Position, _ r: LiveRisk) -> LiveRisk {
+        let a = signals.asset(p.symbol)
+        return r.with(sigma: a?.sigmaDaily, funding8hPct: a?.funding8hPct, side: p.side, notional: p.size * p.entry, thresholds: signals.settings.thresholds,
+                      asOf: signals.odds?.asOfSeconds ?? Int(Date().timeIntervalSince1970))
+    }
+
+    func registration(_ s: Scope, _ p: Position, _ r: LiveRisk) -> PositionRegistration? {
+        guard SignalChannel.assets.contains(p.symbol), portfolio.positions.contains(where: { $0.id == p.id }) else { return nil }
+        return PositionRegistration(scope: s, position: p.id, asset: p.symbol, side: p.side, leverage: p.leverage, entry: p.entry, liq: r.liquidation, notional: p.size * p.entry, title: r.title)
+    }
+
+    #if MOCK
+    func mockEvents() -> [AlertEvent] {
+        guard let c = catalog else { return [] }
+        var out: [AlertEvent] = []
+        if let (p, r) = LiveRisk.nearest(allPositions, prices: prices, catalog: c) {
+            out.append(.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation))
+        }
+        let nvda = prices["NVDA"], ch = feed?.change("NVDA") ?? 0
+        out.append(.filled(symbol: "NVDA", side: .long, size: 2, price: nvda))
+        out.append(.arrived(symbol: "USDC", amount: 500, isPrivate: false))
+        if let h = LendMath.health(portfolio, prices, c, lendMarkets) { out.append(.healthDropping(health: h)) }
+        out.append(.price(symbol: "NVDA", price: nvda, change: ch, threshold: ch < 0 ? (nvda / 10).rounded(.up) * 10 : (nvda / 10).rounded(.down) * 10))
+        out.append(.arrived(symbol: "USDC", amount: 80, isPrivate: true))
+        out.append(.funding(symbol: "BTC", leverage: 5, amount: -3.04))
+        out.append(.notFilled(symbol: "SOL", limit: 70))
+        return out
+    }
+
+    func runMockAlerts() {
+        mockAlertsTask?.cancel()
+        let every: Double
+        #if DEBUG
+        every = DebugGesture.value("-XAlerts") ?? 50
+        #else
+        every = 50
+        #endif
+        mockAlertsTask = Task { [weak self] in
+            var i = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(every))
+                guard let self, let s = self.scope, !Task.isCancelled else { return }
+                let list = self.mockEvents().filter { self.alerts.settings.isOn($0.category) }
+                guard !list.isEmpty else { continue }
+                self.alerts.post(list[i % list.count], bound: s, active: self.isActive)
+                i += 1
+            }
+        }
+    }
+    #endif
+
+    func openAlert(_ e: AlertEvent) {
+        alerts.dismissIsland()
+        sheet = nil
+        switch e {
+        case .liquidationNear(let s, _, _, _, _), .filled(let s, _, _, _), .notFilled(let s, _), .price(let s, _, _, _), .funding(let s, _, _):
+            if pushes.last != .perp(s) { openPerp(s) }
+        case .healthDropping: pushes = []; tab = .lend; if let k = LendMath.borrowed(portfolio).first { openLendMarket(k) }
+        case .arrived: pushes = []; tab = .profile
+        case .flowSpike: pushes = []; tab = .home; homeDetail = .flow
+        case .crowdingFlip: pushes = []; tab = .home; homeDetail = .crowding
+        case .moodExtreme: pushes = []; tab = .home; homeDetail = .mood
+        }
+    }
+
+    func open(_ url: URL) {
+        guard phase == .main else { return }
+        if let t = ["odds": HomeTile.odds, "flow": .flow, "crowding": .crowding, "mood": .mood][url.host ?? ""] {
+            sheet = nil
+            pushes = []
+            tab = .home
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func v(_ k: String) -> String? { q.first { $0.name == k }?.value }
+            if t == .odds, let a = v("asset"), let l = v("leverage").flatMap(Int.init), let sd = v("side").flatMap(Side.init(rawValue:)), SignalChannel.assets.contains(a) {
+                let f = OddsFollow(asset: a, leverage: l, side: sd)
+                signals.update { $0.follows.removeAll { $0 == f }; $0.follows.insert(f, at: 0); if $0.follows.count > SignalSettings.maxFollows { $0.follows.removeLast() } }
+                return
+            }
+            homeDetail = t
+            return
+        }
+        guard url.host == "position" else { return }
+        let s = url.lastPathComponent
+        guard catalog?.asset(s) != nil else { return }
+        sheet = nil
+        if pushes.last != .perp(s) { pushes = [.perp(s)] }
+    }
+
+    func openLendMarket(_ k: String) {
+        guard pushes.last != .lendMarket(k), pushes.count < 2 else { return }
+        withAnimation(X.sheetMove) { pushes.append(.lendMarket(k)) }
+    }
+
+    func openLendPositions() { withAnimation(X.sheetMove) { pushes.append(.lendPositions) } }
+
+    func market(_ k: String) -> LendMarket? { LendMath.market(k, lendMarkets) }
+
+    func openNotifications() { withAnimation(X.sheetMove) { pushes.append(.notifications) } }
+
+    func choose(_ s: String) { sheet = .chooser(s) }
+    func openPerp(_ s: String) { withAnimation(X.sheetMove) { pushes.append(.perp(s)) } }
+    func pop() { withAnimation(X.sheetMove) { _ = pushes.popLast() } }
+    func popNow() { _ = pushes.popLast() }
+}

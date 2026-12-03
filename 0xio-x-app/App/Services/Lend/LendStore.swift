@@ -44,7 +44,7 @@ final class LendStore {
     var networkLabel: String { chain.map(PredictNetwork.label) ?? "" }
     var blocked: Bool { config?.blocked ?? false }
     var reserves: [KaminoReserve] { snapshot?.reserves ?? [] }
-    var markets: [KaminoReserve] { reserves.sorted { $0.totalSupply / $0.scale * price($0) > $1.totalSupply / $1.scale * price($1) } }
+    var markets: [KaminoReserve] { KaminoReserve.listOrder(reserves) }
     var position: KaminoPosition { snapshot?.position ?? .empty }
     var byAddress: [PublicKey: KaminoReserve] { snapshot?.state.reserves ?? [:] }
 

@@ -241,11 +241,13 @@ final class AppModel {
         if let u = await auth.restore() {
             if await needsInvite(u.id) {
                 gateSession = AuthSession(userID: u.id, method: u.method, email: u.email, displayName: u.displayName, existingAddress: u.address)
+                if phase == .launch { phase = .auth }
             } else {
                 await signedIn(u)
             }
         } else {
             signals.stop()
+            if phase == .launch { phase = .auth }
         }
     }
 

@@ -23,6 +23,7 @@ struct WindowShape: Shape {
 }
 
 struct LaunchView: View {
+    let ready: () -> Bool
     let reveal: () -> Void
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,6 +54,8 @@ struct LaunchView: View {
 
     func run() async {
         try? await Task.sleep(for: .milliseconds(450))
+        let limit = Date().addingTimeInterval(8)
+        while !ready(), Date() < limit { try? await Task.sleep(for: .milliseconds(80)) }
         if reduceMotion {
             withAnimation(.easeOut(duration: 0.26)) { fade = 0 }
             try? await Task.sleep(for: .milliseconds(280))

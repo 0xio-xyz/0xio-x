@@ -175,7 +175,7 @@ enum DebugScene {
         if args.contains("-XRPCProbe") {
             for _ in 0..<40 where model.user == nil { try? await Task.sleep(for: .milliseconds(500)) }
             let address = model.user?.address ?? MockMarketProvider.address
-            let devnet = SolanaRPC(AppConfig.value("XSolanaRPC"), network: AppConfig.value("XSolanaNetwork"))
+            let devnet = SolanaRPC(AppConfig.value("XSolanaRPC"), network: "devnet")
             let targets: [(String, SolanaRPC?)] = [("devnet", devnet), ("mainnet", AppConfig.mainnetRPC), ("mainnet beta", AppConfig.mainnetBetaRPC)]
             note("XRPC active " + AppConfig.solanaNetwork + (AppConfig.mainnetWSS == nil ? "" : " wss set"))
             for (name, rpc) in targets {

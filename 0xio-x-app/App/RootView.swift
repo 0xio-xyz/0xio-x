@@ -17,7 +17,8 @@ struct RootView: View {
             Group {
                 switch model.phase {
                 case .main: MainView().transition(.opacity)
-                default: LoginView().transition(.opacity)
+                case .auth: LoginView().transition(.opacity)
+                case .launch: if launching { Color.clear } else { LoginView().transition(.opacity) }
                 }
             }
             .scaleEffect(contentScale)
@@ -25,7 +26,7 @@ struct RootView: View {
             if ProcessInfo.processInfo.arguments.contains("-XLivePreview"), model.phase == .main { LivePreview() }
             #endif
             if launching {
-                LaunchView(reveal: {
+                LaunchView(ready: { model.phase != .launch }, reveal: {
                     withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.84)) { contentScale = 1 }
                 }, done: {
                     launching = false

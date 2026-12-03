@@ -2,7 +2,8 @@ import { makeLimiter } from './ratelimit.js';
 import { MARKET_SIZE, SORTS, STATUSES, b58encode, compact, decodeMarket, fromBase64, mintSupply, ordered, page, statusOf, tokenAmount } from './markets.js';
 
 export const NETWORKS = { mainnet: 'RPC_URL_MAINNET', devnet: 'RPC_URL_DEVNET' };
-export const BACKUPS = { mainnet: 'RPC_URL_MAINNET_2' };
+export const BACKUPS = { mainnet: { EU: 'RPC_URL_MAINNET_2', AS: 'RPC_URL_MAINNET_3', NA: 'RPC_URL_MAINNET_4' } };
+const NEAREST = { EU: ['EU', 'NA', 'AS'], AF: ['EU', 'AS', 'NA'], AS: ['AS', 'EU', 'NA'], OC: ['AS', 'NA', 'EU'], NA: ['NA', 'EU', 'AS'], SA: ['NA', 'EU', 'AS'] };
 const BULK = new Set(['getProgramAccounts', 'getSignaturesForAddress', 'getTransaction']);
 const COOLDOWN_MS = 30 * 1000;
 const MAX_BODY = 64 * 1024;
@@ -125,20 +126,22 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   const lendCache = new Map();
 
   const urlOf = (name) => (typeof env?.[name] === 'string' && env[name].length > 0 ? env[name] : null);
-  const upstreamUrl = (net) => urlOf(NETWORKS[net]) ?? urlOf(BACKUPS[net]);
+  const backups = (net, continent) =>
+    (NEAREST[continent] ?? NEAREST.EU).map((region) => ({ name: `backup-${region.toLowerCase()}`, url: urlOf(BACKUPS[net]?.[region]) })).filter((r) => r.url);
+  const upstreamUrl = (net) => urlOf(NETWORKS[net]) ?? backups(net)[0]?.url ?? null;
   const down = new Map();
 
-  function routes(net, methods) {
-    const main = { name: 'primary', url: urlOf(NETWORKS[net]) };
-    const alt = { name: 'backup', url: urlOf(BACKUPS[net]) };
-    const all = (methods.length > 0 && methods.every((m) => BULK.has(m)) ? [alt, main] : [main, alt]).filter((r) => r.url);
+  function routes(net, methods, continent) {
+    const main = [{ name: 'primary', url: urlOf(NETWORKS[net]) }].filter((r) => r.url);
+    const alt = backups(net, continent);
+    const all = methods.length > 0 && methods.every((m) => BULK.has(m)) ? [...alt, ...main] : [...main, ...alt];
     const live = all.filter((r) => !((down.get(r.url) ?? 0) > now()));
     return [...live, ...all.filter((r) => !live.includes(r))];
   }
 
-  async function post(net, methods, body) {
+  async function post(net, methods, body, continent) {
     let last = null;
-    for (const r of routes(net, methods)) {
+    for (const r of routes(net, methods, continent)) {
       try {
         const res = await fetchImpl(r.url, {
           method: 'POST',
@@ -211,11 +214,11 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     return { id, method, params };
   }
 
-  async function forward(net, items) {
+  async function forward(net, items, continent) {
     const body = items.map((it, i) => ({ jsonrpc: '2.0', id: i, method: it.method, params: it.params }));
     const label = [...new Set(items.map((it) => it.method))].join(',');
     let data;
-    const res = await post(net, items.map((it) => it.method), JSON.stringify(body.length === 1 ? body[0] : body));
+    const res = await post(net, items.map((it) => it.method), JSON.stringify(body.length === 1 ? body[0] : body), continent);
     if (!res) {
       console.warn(`upstream ${net} unreachable ${items.length} ${label}`);
       return null;
@@ -289,7 +292,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     });
 
     if (pending.length) {
-      const answers = await forward(net, pending.map((i) => checked[i]));
+      const answers = await forward(net, pending.map((i) => checked[i]), request.cf?.continent);
       if (!answers) return json({ error: 'upstream' }, 502);
       pending.forEach((i, k) => {
         out[i] = answers[k];

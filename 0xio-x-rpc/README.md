@@ -118,4 +118,4 @@ Never commit `.dev.vars` and never print a provider URL. `/health` reports which
 
 ## Backup node
 
-With `RPC_URL_MAINNET_2` set, history and program scans (`getProgramAccounts`, `getSignaturesForAddress`, `getTransaction`) go to the backup node first and everything else to the primary. A node that times out or answers 429 or 5xx is skipped for 30 s and the call goes to the other one; a JSON-RPC error is passed through, not retried.
+Backup nodes: `RPC_URL_MAINNET_2` (Europe), `RPC_URL_MAINNET_3` (Singapore) and `RPC_URL_MAINNET_4` (United States), each optional. History and program scans (`getProgramAccounts`, `getSignaturesForAddress`, `getTransaction`) go to the backup nearest the caller's continent first, then the other backups, then the primary; everything else goes to the primary first, then the backups nearest first. A node that times out or answers 429 or 5xx is skipped for 30 s and the call goes to the other one; a JSON-RPC error is passed through, not retried.

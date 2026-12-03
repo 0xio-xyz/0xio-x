@@ -206,6 +206,17 @@ public struct KaminoReserve: Sendable, Equatable, Identifiable {
 
     public var borrowAPY: Double { Self.apy(borrowRate, perSecond: interestPerSecond) }
     public var supplyAPY: Double { Self.apy(supplyRate, perSecond: interestPerSecond) }
+
+    public static let pinned = ["SOL", "USDC"]
+
+    public static func listOrder(_ reserves: [KaminoReserve]) -> [KaminoReserve] {
+        let rank = { (r: KaminoReserve) in pinned.firstIndex(of: r.name.uppercased()) ?? pinned.count }
+        return reserves.sorted { a, b in
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
+            if a.supplyAPY != b.supplyAPY { return a.supplyAPY > b.supplyAPY }
+            return a.name < b.name
+        }
+    }
     public var depositRoom: Double { max(0, Double(depositLimit) - totalSupply) }
     public var borrowRoom: Double {
         let limit = utilizationLimitPct > 0 ? totalSupply * Double(utilizationLimitPct) / 100 - borrowed : .infinity

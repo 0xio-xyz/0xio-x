@@ -112,13 +112,13 @@ public struct RiskScore: Equatable, Sendable {
 
     public static let weights: [Double] = [25, 35, 25, 15]
 
-    public static func of(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = []) -> RiskScore {
+    public static func of(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = [], borrowHealth: Double? = nil) -> RiskScore {
         let ps = p.positions.filter { $0.size > 0 }
         let lev = ps.isEmpty ? 0 : ps.reduce(0) { $0 + $1.leverage } / Double(ps.count)
         let dmin = ps.map { x in
             PerpMath.distance(side: x.side, mark: prices[x.symbol], liquidation: PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: c.asset(x.symbol)?.maintenance ?? 0.05))
         }.min() ?? 1
-        let h = LendMath.health(p, prices, c, lend)
+        let h = borrowHealth ?? LendMath.health(p, prices, c, lend)
         let vals = p.holdings.filter { $0.value > 0 }.map { $0.value * prices[$0.key] }, hv = vals.reduce(0, +)
         let conc = hv > 0 ? (vals.max() ?? 0) / hv : 0
         let d = [

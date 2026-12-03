@@ -11,10 +11,10 @@ struct HomeTotal: View {
     @State private var pulseAt = Date.distantPast
 
     var body: some View {
-        let c = model.catalog, p = model.portfolio, px = model.prices
-        let total = c.map { Valuation.total(p, px, $0) } ?? 0
+        let c = model.catalog, p = model.plainPortfolio, px = model.prices
+        let total = c.map { Valuation.total(p, px, $0, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed } ?? 0
         let day = c.map { Valuation.dayChange(p, px, $0, opens: model.feed?.opens ?? [:]) } ?? 0
-        let series = seriesFor(total)
+        let series = seriesFor(total, p)
         let idx = scrub.map { Int(($0 * Double(max(0, series.count - 1))).rounded()) }
         let shown = idx.map { series[$0] } ?? total
         let delta = idx.map { series[$0] - (series.first ?? 0) } ?? (range == .day ? day : total - (series.first ?? total))
@@ -83,7 +83,7 @@ struct HomeTotal: View {
         .onChange(of: range) { _, r in
             loading = true
             Task {
-                if shapes[r] == nil, r != .day, let s = model.scope, let a = try? await model.provider.history(for: s, range: r) { shapes[r] = a }
+                if shapes[r] == nil, r != .day, !model.chainSession, let s = model.scope, let a = try? await model.provider.history(for: s, range: r) { shapes[r] = a }
                 try? await Task.sleep(for: .milliseconds(600))
                 loading = false
             }
@@ -91,10 +91,11 @@ struct HomeTotal: View {
         .onChange(of: model.tick) { _, _ in pulseAt = Date() }
     }
 
-    func seriesFor(_ total: Double) -> [Double] {
+    func seriesFor(_ total: Double, _ p: Portfolio) -> [Double] {
         if range == .day {
-            guard let s = model.feed?.series["SOL"], let last = s.last, last > 0 else { return [total] }
-            return s.map { total * (1 + ($0 / last - 1) * 0.35) }
+            let held = p.holdings.compactMap { k, q in model.feed?.series[k].flatMap { $0.count == PriceFeed.seriesLength && q > 0 ? ($0, q) : nil } }
+            guard !held.isEmpty else { return [total] }
+            return (0..<PriceFeed.seriesLength).map { i in total + held.reduce(0) { $0 + $1.1 * ($1.0[i] - ($1.0.last ?? 0)) } }
         }
         let shape = shapes[range] ?? []
         return shape.isEmpty ? [total] : shape.map { $0 * total }

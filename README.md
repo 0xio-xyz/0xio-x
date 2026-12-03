@@ -73,7 +73,7 @@ Every call is made by `0xio-x-prices`; the app never holds a key. With `MARKET_S
 
 - **Wallet:** sign in with email, Apple or a passkey through Privy creates an embedded Solana wallet on the device. The app signs every transaction itself, and every cache and setting is scoped to the network and that address.
 - **On-chain data:** Money flow reads Solana DEX pools through the CoinGecko onchain API, so the widget and island show real buys and sells.
-- **Trading:** Predict trades on Solana through the pm-AMM program, read and sent through our keyless RPC Worker. Perp and Lend run on test data in this build, marked with a Test tag.
+- **Trading:** Predict trades on Solana through the pm-AMM program, read and sent through our keyless RPC Worker: buy, sell, switch sides, redeem a pair and claim, with markets grouped by category from their names. BTC, ETH and SOL perps trade on Velocity (collateral in USDT) through the same Worker, and on Jupiter Perps (USDC, keeper filled, up to 20x) for wallets Velocity cannot open. Lend deposits, withdraws, borrows and repays on Kamino Lend. Stock perps have no venue yet. Practice data only runs in the simulator with `-XMockData`.
 
 ## Setup
 
@@ -131,6 +131,18 @@ The app is one SwiftUI target, a local Swift package for the logic and a widget 
 ### XKit
 
 `0xio-x-app/XKit`, a local Swift package with no UI: models and formatting, liquidation, odds and lending math, the pm-AMM maths, review building, alerts, the signal decoders, the market data client and scoping by network and address.
+
+### Perps on Velocity
+
+`XKit/Sources/XKit/Perp` reads the Velocity program (`vELoC1audYbSYVRXn1vPaV8Axoa9oU6BYmNGZZBDZ1P`, the same id on devnet and mainnet) without its SDK: State, perp and spot markets, Pyth Lazer oracles, the zero-copy User account and the builder escrow, all found by PDA and market index; oracles and the quote mint are read from the market accounts. It builds place and take market orders (filled against the AMM in the same transaction, full fill or nothing, the limit as the max slippage price), reduce-only closes, deposits and withdrawals, and sets up the account and the builder approval in the first trade. Margin, PnL, funding and liquidation price follow the program and match the Velocity SDK to the micro USDT on shared vectors. The app (`App/Services/Perp`, `App/Screens/Perp`) shows Velocity markets without the Test tag; stock perps have no venue and keep it. The program id is pinned in code; the builder wallet, the builder fee and the region gate come from the Worker's `/v1/perp/config`, and perps on a network stay off until the Worker serves its config.
+
+### Perps on Jupiter
+
+`XKit/Sources/XKit/Perp/Jupiter*` builds Jupiter Perps keeper requests from the program's IDL: open, decrease or close, take profit and stop loss, and cancel, with fees, borrow, liquidation and PnL matching Jupiter's own figures. The app uses it on mainnet when the wallet has no Velocity account and Velocity is not taking new ones, and follows each request until the keeper fills or rejects it.
+
+### Lend on Kamino
+
+`XKit/Sources/XKit/Lend` reads Kamino Lend (`KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD`, the same id on devnet and mainnet) without its SDK: LendingMarket, Reserve and Obligation decoders, the market authority, user metadata, obligation, referrer and farm PDAs, Pyth and Scope prices, and the rent sysvar. It builds deposit, withdraw, borrow and repay as one legacy transaction each: compute budget, the token account (SOL wrapped and unwrapped in the same transaction), user metadata and obligation on first use, the farm account where a reserve has a farm, refresh of every reserve in the obligation, refresh obligation, then the v2 action. Instruction bytes and accounts match the klend SDK on shared vectors, and position, borrow limit and health follow the program (deposits times LTV and liquidation threshold, debt times borrow factor). The app (`App/Services/Lend`, `App/Screens/Lend`) shows the chain markets without the Test tag. The program id is pinned in code; markets, reserves, the referrer and the region gate come from the Worker's `/v1/lend`, last good copy per network. Kamino counts every deposit as collateral for every borrow, so the app keeps one asset from backing its own borrow by refusing to borrow an asset you have deposited or deposit one you owe. Where the region is blocked only Withdraw and Repay stay open.
 
 ### XLive
 

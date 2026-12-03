@@ -18,7 +18,7 @@ export const isAddress = (v) => typeof v === 'string' && SOLANA.test(v);
 export function stateOf(row, sub, now) {
   if (!row || row.owner_user === sub) return 'invalid';
   if (row.status === 'revoked') return 'revoked';
-  if (row.used_by) return 'used';
+  if (!row.multi && row.used_by) return 'used';
   if (row.expires_at !== null && row.expires_at <= now) return 'expired';
   return 'ok';
 }
@@ -61,7 +61,7 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
     return { address: u?.address ?? null };
   };
 
-  const getCode = (db, code) => db.prepare('SELECT code, owner_user, status, expires_at, used_by FROM codes WHERE code = ?1').bind(code).first();
+  const getCode = (db, code) => db.prepare('SELECT code, owner_user, status, expires_at, used_by, multi FROM codes WHERE code = ?1').bind(code).first();
 
   async function check(db, env, sub, code, t) {
     if (!isCode(code)) return { status: 'invalid' };
@@ -82,12 +82,19 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
       const row = await getCode(db, code);
       const st = stateOf(row, sub, t);
       if (st !== 'ok') return { status: st };
+      const via = row.multi ? `${code}#${sub}` : code;
       const mint = freshCodes(random, CODES_PER_USER).map((c) =>
-        db.prepare("INSERT INTO codes (code, owner_user, created_at, status) SELECT ?1, ?2, ?3, 'active' WHERE EXISTS (SELECT 1 FROM users WHERE user_id = ?2 AND invited_by_code = ?4)").bind(c, sub, t, code),
+        db.prepare("INSERT INTO codes (code, owner_user, created_at, status) SELECT ?1, ?2, ?3, 'active' WHERE EXISTS (SELECT 1 FROM users WHERE user_id = ?2 AND invited_by_code = ?4)").bind(c, sub, t, via),
       );
+      const claim = row.multi
+        ? [
+            db.prepare("INSERT INTO users (user_id, invited_by_user, invited_by_code, joined_at, address) SELECT ?1, owner_user, ?5, ?2, ?4 FROM codes WHERE code = ?3 AND multi = 1 AND status = 'active' AND expires_at > ?2 AND owner_user <> ?1").bind(sub, t, code, address, via),
+            db.prepare('UPDATE codes SET uses = uses + 1 WHERE code = ?1 AND EXISTS (SELECT 1 FROM users WHERE user_id = ?2 AND invited_by_code = ?3)').bind(code, sub, via),
+          ]
+        : null;
       let res;
       try {
-        res = await db.batch([
+        res = claim ? await db.batch([...claim, ...mint]) : await db.batch([
           db.prepare("UPDATE codes SET used_by = ?1, used_at = ?2 WHERE code = ?3 AND status = 'active' AND used_by IS NULL AND (expires_at IS NULL OR expires_at > ?2) AND owner_user <> ?1").bind(sub, t, code),
           db.prepare('INSERT INTO users (user_id, invited_by_user, invited_by_code, joined_at, address) SELECT ?1, owner_user, code, ?2, ?4 FROM codes WHERE code = ?3 AND used_by = ?1').bind(sub, t, code, address),
           ...mint,
@@ -159,18 +166,20 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
       const count = body.count;
       const note = body.note ?? null;
       const days = body.expires_days ?? null;
+      const multi = body.multi === true;
       if (!Number.isInteger(count) || count < 1 || count > 50) return reply({ status: 'bad_request' }, 400);
+      if (multi && (count !== 1 || days === null)) return reply({ status: 'bad_request' }, 400);
       if (note !== null && (typeof note !== 'string' || note.length > 64 || NAME_BAD.test(note))) return reply({ status: 'bad_request' }, 400);
       if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) return reply({ status: 'bad_request' }, 400);
       const codes = freshCodes(random, count);
       const exp = days === null ? null : t + days * 86400;
-      await db.batch(codes.map((c) => db.prepare("INSERT INTO codes (code, owner_user, created_at, status, expires_at, note) VALUES (?1, ?2, ?3, 'active', ?4, ?5)").bind(c, ROOT, t, exp, note)));
-      return reply({ status: 'ok', codes: codes.map(formatCode), expires_at: exp });
+      await db.batch(codes.map((c) => db.prepare("INSERT INTO codes (code, owner_user, created_at, status, expires_at, note, multi) VALUES (?1, ?2, ?3, 'active', ?4, ?5, ?6)").bind(c, ROOT, t, exp, note, multi ? 1 : 0)));
+      return reply({ status: 'ok', codes: codes.map(formatCode), expires_at: exp, multi });
     }
     if (path === '/admin/revoke') {
       const code = normalizeCode(body.code);
       if (!isCode(code)) return reply({ status: 'invalid' });
-      const r = await db.prepare("UPDATE codes SET status = 'revoked' WHERE code = ?1 AND status = 'active' AND used_by IS NULL").bind(code).run();
+      const r = await db.prepare("UPDATE codes SET status = 'revoked' WHERE code = ?1 AND status = 'active' AND (multi = 1 OR used_by IS NULL)").bind(code).run();
       if (r.meta.changes === 1) return reply({ status: 'ok' });
       const row = await getCode(db, code);
       return reply({ status: !row ? 'invalid' : row.status === 'revoked' ? 'revoked' : 'used' });

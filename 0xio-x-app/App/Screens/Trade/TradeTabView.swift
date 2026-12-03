@@ -177,7 +177,7 @@ struct ChooserSheet: View {
 
     var body: some View {
         let ch = model.feed?.change(symbol) ?? 0
-        let apy = model.market(symbol)?.earn
+        let apy = model.lend.reserve(symbol)?.supplyAPY
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: symbol, size: 40)
@@ -197,7 +197,7 @@ struct ChooserSheet: View {
                     model.sheet = nil
                     model.tab = .lend
                     model.pushes = []
-                    if apy != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.openLendMarket(symbol) } }
+                    if let k = model.lend.reserve(symbol)?.id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.openLendMarket(k) } }
                 } label: {
                     card(icon: .lend, title: "Lend", value: apy.map(Format.rate) ?? " ", valueColor: X.ink, dark: false)
                 }

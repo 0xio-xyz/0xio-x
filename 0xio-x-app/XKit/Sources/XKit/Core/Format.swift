@@ -3,6 +3,7 @@ import Foundation
 public enum Format {
     public static func group(_ n: Double, digits: Int, locale: String = "en_US") -> String {
         let v = abs(n) < 0.5 * pow(10, Double(-digits)) ? 0 : n
+        if v == 0 { return "0" }
         let f = NumberFormatter()
         f.locale = Locale(identifier: locale)
         f.numberStyle = .decimal
@@ -20,15 +21,16 @@ public enum Format {
 
     public static func price(_ p: Double) -> String { usd(p, digits: priceDigits(p)) }
 
-    public static func signedUSD(_ n: Double) -> String { (n < -0.004 ? "-$" : "+$") + group(abs(n), digits: 2) }
+    public static func signedUSD(_ n: Double) -> String { abs(n) < 0.005 ? "$0" : (n < 0 ? "-$" : "+$") + group(abs(n), digits: 2) }
 
     public static func percent(_ x: Double, digits: Int = 2) -> String {
-        (x < -0.5 * pow(10, Double(-(digits + 2))) ? "-" : "+") + String(format: "%.\(digits)f", abs(x * 100)) + "%"
+        if abs(x * 100) < 0.5 * pow(10, Double(-digits)) { return "0%" }
+        return (x < -0.5 * pow(10, Double(-(digits + 2))) ? "-" : "+") + String(format: "%.\(digits)f", abs(x * 100)) + "%"
     }
 
-    public static func rate(_ x: Double) -> String { String(format: "%.1f", x * 100) + "%" }
+    public static func rate(_ x: Double) -> String { abs(x * 100) < 0.05 ? "0%" : String(format: "%.1f", x * 100) + "%" }
 
-    public static func funding(_ r: Double) -> String { (r < 0 ? "-" : "") + String(format: "%.4f", abs(r * 100)) + "%" }
+    public static func funding(_ r: Double) -> String { abs(r * 100) < 0.00005 ? "0%" : (r < 0 ? "-" : "") + String(format: "%.4f", abs(r * 100)) + "%" }
 
     public static func quantity(_ q: Double, digits: Int) -> String {
         var s = group(q, digits: digits)

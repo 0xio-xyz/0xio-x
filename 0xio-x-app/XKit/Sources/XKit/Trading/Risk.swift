@@ -64,16 +64,19 @@ public enum Valuation {
         p.privateBalances.reduce(0) { $0 + $1.value * priceOf($1.key, prices, c) }
     }
 
-    public static func total(_ p: Portfolio, _ prices: Prices, _ c: Catalog) -> Double {
-        let margin = p.positions.reduce(0) { $0 + $1.margin + $1.funding }
+    public static func positionsValue(_ p: Portfolio, _ prices: Prices) -> Double {
+        p.positions.reduce(0) { $0 + $1.margin + $1.funding } + positionsPnl(p, prices)
+    }
+
+    public static func total(_ p: Portfolio, _ prices: Prices, _ c: Catalog, perps: Double? = nil) -> Double {
         let sup = p.supplied.reduce(0) { $0 + $1.value * (c.isStable($1.key) ? 1 : prices[$1.key]) }
-        return p.cash + holdings(p, prices) + margin + positionsPnl(p, prices) + sup + privateValue(p, prices, c) - LendMath.debt(p, prices, c)
+        return p.cash + holdings(p, prices) + (perps ?? positionsValue(p, prices)) + sup + privateValue(p, prices, c) - LendMath.debt(p, prices, c)
     }
 
     public static func dayChange(_ p: Portfolio, _ prices: Prices, _ c: Catalog, opens: [String: Double]) -> Double {
         p.holdings.reduce(0) { acc, kv in
             guard let o = opens[kv.key], o > 0 else { return acc }
             return acc + kv.value * (prices[kv.key] - o)
-        } + positionsPnl(p, prices) * 0.18
+        }
     }
 }

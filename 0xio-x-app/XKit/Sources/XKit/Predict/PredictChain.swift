@@ -569,6 +569,10 @@ public struct PredictTrade: Sendable, Equatable {
         let fee = feeAccountExists ? due : 0
         var ixs = [PredictProgram.computeLimit()]
         if priorityMicroLamports > 0 { ixs.append(PredictProgram.computePrice(priorityMicroLamports)) }
+        if q.direction == .yesToUsdc || q.direction == .noToUsdc {
+            guard let ac = PredictProgram.createATAIdempotent(payer: payer, owner: payer, mint: m.collateralMint) else { throw TransactionError.noPayer }
+            ixs.append(ac)
+        }
         ixs += [ay, an, swap]
         if fee > 0 {
             guard let t = PredictFee.transfer(from: payer, to: wallet, mint: m.collateralMint, amount: fee, decimals: decimals) else { throw TransactionError.noPayer }

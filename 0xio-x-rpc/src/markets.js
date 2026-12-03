@@ -93,26 +93,51 @@ export function decodeMarket(address, d) {
     name: new TextDecoder().decode(end < 0 ? name : name.subarray(0, end)),
     yes_mint: key(80),
     no_mint: key(112),
+    initial_price_bps: d[379] | (d[380] << 8),
   };
+}
+
+export const mintSupply = (d) => (d && d.length >= 82 ? u64(d, 36) : null);
+
+export const STATUSES = ['open', 'awaiting', 'resolved', 'all'];
+export const SORTS = ['ending', 'new'];
+
+export function statusOf(m, t) {
+  if (m.resolved) return 'resolved';
+  if (!(m.l_zero > 0)) return null;
+  return m.end_ts > t ? 'open' : 'awaiting';
+}
+
+export function sortKey(sort) {
+  return sort === 'new' ? (m) => m.start_ts : (m) => m.end_ts;
+}
+
+export function ordered(list, sort) {
+  const k = sortKey(sort), dir = sort === 'new' ? -1 : 1;
+  return [...list].sort((a, b) => dir * (k(a) - k(b)) || (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
 }
 
 export const tokenAmount = (d) => (d && d.length >= 72 ? u64(d, 64) : 0n);
 
-export function compact(m, pool) {
-  const { vault, yes_mint, no_mint, ...rest } = m;
-  return { ...rest, pool: pool.toString() };
+export function compact(m, pool, supply = {}) {
+  const { vault, ...rest } = m;
+  const out = { ...rest, pool: pool.toString() };
+  if (supply.yes != null) out.yes_supply = supply.yes.toString();
+  if (supply.no != null) out.no_supply = supply.no.toString();
+  return out;
 }
 
-export const cursorOf = (m) => `${m.end_ts}.${m.address}`;
+export const cursorOf = (m, sort = 'ending') => `${sortKey(sort)(m)}.${m.address}`;
 
-export function page(open, cursor, limit) {
+export function page(list, cursor, limit, sort = 'ending') {
   let start = 0;
   if (cursor) {
     const [ts, addr] = cursor.split('.');
-    const t = Number(ts);
-    start = open.findIndex((m) => m.end_ts > t || (m.end_ts === t && m.address > addr));
-    if (start < 0) start = open.length;
+    const t = Number(ts), k = sortKey(sort);
+    const after = sort === 'new' ? (m) => k(m) < t || (k(m) === t && m.address > addr) : (m) => k(m) > t || (k(m) === t && m.address > addr);
+    start = list.findIndex(after);
+    if (start < 0) start = list.length;
   }
-  const items = open.slice(start, start + limit);
-  return { items, next: start + limit < open.length && items.length ? cursorOf(items[items.length - 1]) : null };
+  const items = list.slice(start, start + limit);
+  return { items, next: start + limit < list.length && items.length ? cursorOf(items[items.length - 1], sort) : null };
 }

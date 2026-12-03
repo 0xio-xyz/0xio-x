@@ -32,31 +32,44 @@ struct MoodArc: View, Animatable {
         set { value = newValue }
     }
 
+    @Environment(\.displayScale) private var scale
+
     var body: some View {
         Canvas { g, size in
-            let u = size.width / 100, cx = 50 * u, cy = 50 * u, r = 44 * u, s = dot * u
-            for i in 0..<dots {
-                let t = Double(i) / Double(max(1, dots - 1)), a = Double.pi * (1 - t)
-                let p = CGPoint(x: cx + r * cos(a), y: cy - r * sin(a))
-                let on = t * 100 <= value + 0.01
-                let c = MoodZone(t * 100).color(dark: dark).opacity(on ? 1 : (dark ? 0.3 : 0.2))
-                g.fill(Path(roundedRect: CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s), cornerRadius: 1.3 * u), with: .color(c))
-            }
+            let px = 1 / max(1, scale), n = max(2, dots)
+            func snap(_ v: CGFloat) -> CGFloat { (v / px).rounded() * px }
+            let u = size.width / 100, cx = 50 * u, cy = 50 * u, r = 44 * u
+            let gap = max(1.2 * u, 1), chord = 2 * r * sin(Double.pi / Double(2 * (n - 1)))
+            let s = max(2 * px, snap(min(dot * u, (chord - gap) / 1.21)))
+            let mark = Int((min(100, max(0, value)) / 100 * Double(n - 1)).rounded())
             let ink: Color = dark ? .white : Color(live: 0x0B0B0B)
-            let a = Double.pi * (1 - min(100, max(0, value)) / 100)
+            for i in 0..<n {
+                let t = Double(i) / Double(n - 1), a = Double.pi * (1 - t)
+                let box = CGRect(x: snap(cx + r * cos(a) - s / 2), y: snap(cy - r * sin(a) - s / 2), width: s, height: s)
+                let zone = MoodZone(t * 100).color(dark: dark)
+                if i == mark && !number {
+                    let ring = max(px, snap(s * 0.16))
+                    g.fill(Path(ellipseIn: box), with: .color(ink))
+                    g.fill(Path(ellipseIn: box.insetBy(dx: ring, dy: ring)), with: .color(zone))
+                } else {
+                    let on = i < mark || (number && i == mark)
+                    g.fill(Path(roundedRect: box, cornerRadius: s * 0.25), with: .color(zone.opacity(on ? 1 : (dark ? 0.3 : 0.2))))
+                }
+            }
+            let a = Double.pi * (1 - Double(mark) / Double(n - 1))
             if number {
-                let text = Text("\(Int(value.rounded()))").font(.system(size: 30 * u, weight: .heavy)).foregroundStyle(ink)
+                let v = Int(value.rounded()), text = Text("\(v)").font(.system(size: (v >= 100 ? 25 : 30) * u, weight: .heavy)).foregroundStyle(ink)
                 g.draw(text, at: CGPoint(x: cx, y: 49 * u), anchor: .bottom)
             } else {
-                var n = Path()
-                n.move(to: CGPoint(x: cx, y: cy))
-                n.addLine(to: CGPoint(x: cx + (r - 12 * u) * cos(a), y: cy - (r - 12 * u) * sin(a)))
-                g.stroke(n, with: .color(ink), style: StrokeStyle(lineWidth: 2.6 * u, lineCap: .round))
-                g.fill(Path(ellipseIn: CGRect(x: cx - 3.2 * u, y: cy - 3.2 * u, width: 6.4 * u, height: 6.4 * u)), with: .color(ink))
-                let m = CGPoint(x: cx + r * cos(a), y: cy - r * sin(a)), mr = s * 0.78
-                let mark = Path(ellipseIn: CGRect(x: m.x - mr, y: m.y - mr, width: mr * 2, height: mr * 2))
-                g.fill(mark, with: .color(MoodZone(value).color(dark: dark)))
-                g.stroke(mark, with: .color(dark ? Color(live: 0x0B0B0B) : Color(live: 0xF2F1EC)), lineWidth: 1.6 * u)
+                let hub = 3.2 * u, line = max(px, 2.6 * u)
+                let from = hub + gap + line / 2, to = r - s * 0.61 - gap - line / 2
+                if to > from {
+                    var p = Path()
+                    p.move(to: CGPoint(x: cx + from * cos(a), y: cy - from * sin(a)))
+                    p.addLine(to: CGPoint(x: cx + to * cos(a), y: cy - to * sin(a)))
+                    g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                }
+                g.fill(Path(ellipseIn: CGRect(x: snap(cx - hub), y: snap(cy - hub), width: snap(2 * hub), height: snap(2 * hub))), with: .color(ink))
             }
         }
         .aspectRatio(100 / viewHeight, contentMode: .fit)

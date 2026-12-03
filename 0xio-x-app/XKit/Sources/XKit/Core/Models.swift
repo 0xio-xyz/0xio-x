@@ -198,6 +198,12 @@ public struct Portfolio: Sendable, Equatable, Codable {
     }
 
     public static let empty = Portfolio()
+
+    public var withoutLending: Portfolio {
+        var p = self
+        p.supplied = [:]; p.borrowed = [:]; p.collateral = []; p.lendEarned = 0; p.lendPaid = 0
+        return p
+    }
 }
 
 public struct Scope: Sendable, Hashable, Codable {

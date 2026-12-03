@@ -117,7 +117,7 @@ struct CashForm: View {
         let got = f.map { max(0, (v - fee) / $0.perUSDC) } ?? 0
         let action = MoneyAction.cash(currency: code, amount: v, method: method, toPrivate: toPrivate)
         ZStack(alignment: .topTrailing) {
-            MoneyForm(amount: Format.typedAmount(amt, prefix: f?.symbol ?? "", locale: f?.locale ?? "en_US"), amountEmpty: amt.isEmpty, allowDot: (f?.digits ?? 2) > 0,
+            MoneyForm(amount: Format.typedAmount(amt, prefix: f?.symbol ?? "", locale: f?.locale ?? "en_US"), amountEmpty: amt.isEmpty, allowDot: (f?.digits ?? 2) > 0, infoRows: AppConfig.privacyEnabled ? 3 : 2,
                       button: "Review", enabled: v > 0 && !method.isEmpty,
                       key: { amt = AmountInput.press($0, to: amt, maxDecimals: f?.digits ?? 2) }, go: { review(action) }) {
                 HStack {
@@ -142,9 +142,11 @@ struct CashForm: View {
                 VStack(spacing: 0) {
                     InfoRow(label: "Rate", value: f.map(Format.fiatRate) ?? "", height: h)
                     InfoRow(label: "Fee", value: f.map { Format.fiat($0, fee) } ?? "", height: h)
-                    Toggle(isOn: $toPrivate) { Text("Land as private").font(.x(15, .semibold)).foregroundStyle(X.muted) }
-                        .tint(X.accent)
-                        .frame(height: h)
+                    if AppConfig.privacyEnabled {
+                        Toggle(isOn: $toPrivate) { Text("Land as private").font(.x(15, .semibold)).foregroundStyle(X.muted) }
+                            .tint(X.accent)
+                            .frame(height: h)
+                    }
                 }
             }
             if picking {

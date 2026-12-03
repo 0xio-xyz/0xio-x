@@ -10,7 +10,7 @@ struct AddCashTiles: View {
         VStack(spacing: 0) {
             SheetTitle(text: "Add cash")
             HStack(spacing: 8) {
-                tile("Transfer in", icon: .transferIn, soon: false) { model.sheet = nil; model.openTransferIn() }
+                tile("Transfer in", icon: .transferIn, soon: false, tokens: ["USDC", "USDT", "SOL"]) { model.sheet = nil; model.openTransferIn() }
                 tile("Cash", icon: .cash, soon: true) { model.sheet = .cashSoon }
             }
             Spacer(minLength: 0)
@@ -18,13 +18,14 @@ struct AddCashTiles: View {
         .padding(.horizontal, 16)
     }
 
-    func tile(_ title: String, icon: CashGlyph.Kind, soon: Bool, action: @escaping () -> Void) -> some View {
+    func tile(_ title: String, icon: CashGlyph.Kind, soon: Bool, tokens: [String] = [], action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 CashGlyph(kind: icon)
                     .frame(width: 40, height: 40)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(soon ? X.dim : X.ink))
                 Text(title).font(.x(17, .bold)).foregroundStyle(soon ? X.muted : X.ink).lineLimit(1)
+                HStack(spacing: 4) { ForEach(tokens, id: \.self) { CoinIcon(symbol: $0, size: 18).accessibilityLabel($0) } }.frame(height: 18)
             }
             .frame(maxWidth: .infinity).frame(height: 120)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(X.card))
@@ -129,6 +130,7 @@ struct TransferInView: View {
             .frame(height: 44)
             HStack(spacing: 6) {
                 TokenChip(symbol: "USDC", label: "USDC")
+                TokenChip(symbol: "USDT", label: "USDT")
                 TokenChip(symbol: "SOL", label: "SOL")
             }
             .padding(.top, 4)

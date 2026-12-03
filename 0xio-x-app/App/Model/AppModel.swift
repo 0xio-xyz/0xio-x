@@ -13,6 +13,8 @@ enum Push: Equatable {
     case lendMarket(String)
     case predictMarket(String)
     case predictResult
+    case predictSearch
+    case lendResult
     case transferIn
 }
 
@@ -29,6 +31,9 @@ enum SheetRoute: Identifiable, Equatable {
     case margin(String)
     case predict(String, Outcome)
     case predictClaim(String)
+    case predictTrade(String, PredictAction, Outcome)
+    case predictRedeem(String)
+    case predictList(String)
     case cashSoon
 
     var id: String {
@@ -45,6 +50,9 @@ enum SheetRoute: Identifiable, Equatable {
         case .margin(let p): "margin-" + p
         case .predict(let m, let o): "predict-" + m + "-" + o.rawValue
         case .predictClaim(let m): "claim-" + m
+        case .predictTrade(let m, let a, let o): "predict-" + a.rawValue + "-" + m + "-" + o.rawValue
+        case .predictRedeem(let m): "redeem-" + m
+        case .predictList(let k): "predict-list-" + k
         case .cashSoon: "cash-soon"
         }
     }
@@ -59,7 +67,9 @@ final class AppModel {
     var catalog: Catalog?
     var feed: PriceFeed?
     var livePrices: LivePrices?
-    var portfolio: Portfolio = .empty
+    var portfolio: Portfolio = .empty {
+        didSet { if !AppConfig.privacyEnabled, !portfolio.privateBalances.isEmpty { portfolio.privateBalances = [:] } }
+    }
     var user: AuthUser?
     var scope: Scope?
     var online = true
@@ -70,7 +80,7 @@ final class AppModel {
     var privateShown = false
     var lastAddedPosition: String?
     #if MOCK
-    var practice = true
+    var practice = AppConfig.mockData
     #else
     var practice = false
     #endif
@@ -80,6 +90,8 @@ final class AppModel {
     var lendFailed = false
     var predictSheetHeight: CGFloat = 520
     let predict: PredictStore
+    let lend: LendStore
+    let perps: PerpStore
     var inviteMe: InviteMe?
     var gateSession: AuthSession?
     let alerts = AlertCenter()
@@ -113,6 +125,8 @@ final class AppModel {
         self.auth = auth
         self.engine = engine
         predict = PredictStore(source: AppConfig.predictSource(), auth: auth)
+        lend = LendStore(source: AppConfig.lendSource(), auth: auth)
+        perps = PerpStore(source: PerpStore.defaultSource(), auth: auth)
         invites = AppConfig.makeInvites(mock: auth.isMock)
         let sink = AppConfig.push(auth: auth)
         live = LiveActivities(sink: sink)
@@ -175,7 +189,7 @@ final class AppModel {
     static func live() -> AppModel {
         #if MOCK
         AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: MockMarketProvider(), client: $0) } ?? MockMarketProvider(),
-                 lending: MockLending(), auth: AppConfig.makeAuth(), engine: MockEngine())
+                 lending: AppConfig.mockData ? MockLending() : UnavailableLending(), auth: AppConfig.makeAuth(), engine: MockEngine())
         #else
         AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: ReleaseMarketProvider(), client: $0) } ?? UnavailableProvider(), lending: UnavailableLending(), auth: AppConfig.makeAuth(), engine: UnavailableEngine())
         #endif
@@ -199,7 +213,8 @@ final class AppModel {
     var perpPortfolio: Portfolio { practice ? practicePortfolio : portfolio }
 
     func usesPractice(_ a: MoneyAction) -> Bool {
-        switch a {
+        guard AppConfig.mockData else { return false }
+        return switch a {
         case .perp, .cancelOrder: practice
         case .closePosition(let id), .addMargin(let id, _): practicePortfolio.positions.contains { $0.id == id }
         default: false
@@ -391,12 +406,14 @@ final class AppModel {
         await alerts.refreshPermission()
         portfolio = .empty
         practicePortfolio = .empty
-        if let p = try? await provider.portfolio(for: s, isNew: u.created), scope == s { portfolio = p }
-        if let p = try? await provider.practicePortfolio(for: s), scope == s { practicePortfolio = p }
+        if !chainSession, let p = try? await provider.portfolio(for: s, isNew: u.created), scope == s { portfolio = p }
+        if AppConfig.mockData, let p = try? await provider.practicePortfolio(for: s), scope == s { practicePortfolio = p }
         lendMarkets = []
         lendFailed = false
         do { let m = try await lending.markets(for: s); if scope == s { lendMarkets = m } } catch { lendFailed = true }
         Task { await predict.start(s) }
+        Task { await lend.start(s) }
+        Task { await perps.start(s) }
         if let saved = UserDefaults.standard.stringArray(forKey: s.key("watchlist")) { watchlist = saved }
         else if let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
         tab = .home
@@ -405,9 +422,11 @@ final class AppModel {
         phase = .main
         Task { await syncInvites(u) }
         #if MOCK
-        runMockAlerts()
+        if !chainSession { runMockAlerts() }
         #endif
     }
+
+    var chainSession: Bool { !AppConfig.mockData }
 
     #if DEBUG
     func switchNetwork(_ n: String) async {
@@ -438,6 +457,8 @@ final class AppModel {
         practicePortfolio = .empty
         lendMarkets = []
         predict.stop()
+        lend.stop()
+        perps.stop()
         watchlist = []
         privateShown = false
         pushes = []
@@ -462,24 +483,24 @@ final class AppModel {
 
     var allPositions: Portfolio {
         var p = portfolio
-        p.positions += practicePortfolio.positions
+        p.positions += practicePortfolio.positions + perps.positions
         return p
     }
 
     var liveRisk: (Position, LiveRisk)? {
         guard let c = catalog, scope != nil, alerts.settings.isOn(.risk) else { return nil }
-        return LiveRisk.nearest(allPositions, prices: prices, catalog: c)
+        return LiveRisk.nearest(allPositions, prices: prices, catalog: c, live: perps.quotes)
     }
 
     func watchRisk() {
         guard let c = catalog, let s = scope else { live.endAll(); return }
-        let near = LiveRisk.nearest(allPositions, prices: prices, catalog: c).map { p, r in (p, withOdds(p, r)) }
+        let near = LiveRisk.nearest(allPositions, prices: prices, catalog: c, live: perps.quotes).map { p, r in (p, withOdds(p, r)) }
         live.sync(scope: s, position: near?.0, risk: near?.1, registration: near.flatMap { registration(s, $0.0, $0.1) }, enabled: alerts.settings.isOn(.risk))
         if let (p, r) = near {
             let e = AlertEvent.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation)
             if alerts.watch(e, near: r.distance < 0.05, clear: r.distance > 0.07) { alerts.post(e, bound: s, active: isActive) }
         }
-        if let h = LendMath.health(portfolio, prices, c, lendMarkets) {
+        if let h = lend.position.health {
             let e = AlertEvent.healthDropping(health: h)
             if alerts.watch(e, near: h < 1.2, clear: h > 1.3) { alerts.post(e, bound: s, active: isActive) }
         }
@@ -492,7 +513,7 @@ final class AppModel {
     }
 
     func registration(_ s: Scope, _ p: Position, _ r: LiveRisk) -> PositionRegistration? {
-        guard SignalChannel.assets.contains(p.symbol), portfolio.positions.contains(where: { $0.id == p.id }) else { return nil }
+        guard SignalChannel.assets.contains(p.symbol), portfolio.positions.contains(where: { $0.id == p.id }) || perps.owns(p.id) else { return nil }
         return PositionRegistration(scope: s, position: p.id, asset: p.symbol, side: p.side, leverage: p.leverage, entry: p.entry, liq: r.liquidation, notional: p.size * p.entry, title: r.title)
     }
 
@@ -500,13 +521,13 @@ final class AppModel {
     func mockEvents() -> [AlertEvent] {
         guard let c = catalog else { return [] }
         var out: [AlertEvent] = []
-        if let (p, r) = LiveRisk.nearest(allPositions, prices: prices, catalog: c) {
+        if let (p, r) = LiveRisk.nearest(allPositions, prices: prices, catalog: c, live: perps.quotes) {
             out.append(.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation))
         }
         let nvda = prices["NVDA"], ch = feed?.change("NVDA") ?? 0
         out.append(.filled(symbol: "NVDA", side: .long, size: 2, price: nvda))
         out.append(.arrived(symbol: "USDC", amount: 500, isPrivate: false))
-        if let h = LendMath.health(portfolio, prices, c, lendMarkets) { out.append(.healthDropping(health: h)) }
+        if let h = lend.position.health { out.append(.healthDropping(health: h)) }
         out.append(.price(symbol: "NVDA", price: nvda, change: ch, threshold: ch < 0 ? (nvda / 10).rounded(.up) * 10 : (nvda / 10).rounded(.down) * 10))
         out.append(.arrived(symbol: "USDC", amount: 80, isPrivate: true))
         out.append(.funding(symbol: "BTC", leverage: 5, amount: -3.04))
@@ -542,7 +563,7 @@ final class AppModel {
         switch e {
         case .liquidationNear(let s, _, _, _, _), .filled(let s, _, _, _), .notFilled(let s, _), .price(let s, _, _, _), .funding(let s, _, _):
             if pushes.last != .perp(s) { openPerp(s) }
-        case .healthDropping: pushes = []; tab = .lend; if let k = LendMath.borrowed(portfolio).first { openLendMarket(k) }
+        case .healthDropping: pushes = []; tab = .lend; if let k = lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
         case .arrived: pushes = []; tab = .profile
         case .flowSpike: pushes = []; tab = .home; homeDetail = .flow
         case .crowdingFlip: pushes = []; tab = .home; homeDetail = .crowding
@@ -586,7 +607,9 @@ final class AppModel {
     func choose(_ s: String) { sheet = .chooser(s) }
     func openPerp(_ s: String) { withAnimation(X.sheetMove) { pushes.append(.perp(s)) } }
     func openTransferIn() { withAnimation(X.sheetMove) { pushes.append(.transferIn) } }
+    func openPredictSearch() { withAnimation(X.sheetMove) { pushes.append(.predictSearch) } }
     func openPredictResult() { withAnimation(X.sheetMove) { pushes.append(.predictResult) } }
+    func openLendResult() { withAnimation(X.sheetMove) { pushes.append(.lendResult) } }
 
     func closePredictResult(claim: Bool, market: String) {
         withAnimation(X.sheetMove) {

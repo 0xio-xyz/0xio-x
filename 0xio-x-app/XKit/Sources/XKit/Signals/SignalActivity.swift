@@ -91,8 +91,8 @@ public struct ReadingState: Codable, Hashable, Sendable {
     }
 
     public static func flow(_ b: FlowBoard, window w: FlowWindow, scope: FlowScope) -> ReadingState {
-        let t = b.total(scope, w), v = FlowMath.short(t)
-        return ReadingState(value: v, title: v + " net buying in " + w.label, line: scope == .stocks ? "Tokenized stocks" : "All Solana tokens", down: t < 0, asOf: b.asOfSeconds)
+        let t = b.total(scope, w), p = FlowMath.phrase(t, amount: String(FlowMath.short(abs(t)).dropFirst()), "in " + w.label)
+        return ReadingState(value: FlowMath.short(t), title: p.value + " " + p.label, line: scope == .stocks ? "Tokenized stocks" : "All Solana tokens", down: t < 0, asOf: b.asOfSeconds)
     }
 
     public static func mood(_ b: MoodBoard) -> ReadingState? {

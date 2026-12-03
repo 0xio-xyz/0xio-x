@@ -28,7 +28,7 @@ public enum TickerGrid {
     public static func fadeAlpha(_ d: Int) -> Double { d <= 0 ? 1 : pow(Double(fade + 1 - d) / Double(fade + 1), 1.5) }
 
     public static func lines(symbol: String, price: Double, change: Double) -> [String] {
-        [symbol + " " + Format.price(price), (change < 0 ? "" : "+") + String(format: "%.2f%%", change * 100)]
+        [symbol + " " + Format.price(price), Format.percent(change)]
     }
 
     public static func pixels(_ text: String) -> [(x: Int, y: Int)] {

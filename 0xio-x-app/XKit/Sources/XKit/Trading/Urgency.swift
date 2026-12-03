@@ -17,8 +17,9 @@ public enum Urgency {
     public static let lowHealth = 1.5
     public static let meterCells = 24
 
-    public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = []) -> [MoneyRow] {
+    public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = [], quotes: [String: PositionQuote] = [:]) -> [MoneyRow] {
         let ps = p.positions.filter { $0.size > 0 }.map { x -> (Position, Double, Double?) in
+            if let q = quotes[x.id] { return (x, PerpMath.distance(side: x.side, mark: q.mark, liquidation: q.liquidation), q.liquidation) }
             let l = PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: c.asset(x.symbol)?.maintenance ?? 0.05)
             return (x, PerpMath.distance(side: x.side, mark: prices[x.symbol], liquidation: l), l)
         }
@@ -30,6 +31,17 @@ public enum Urgency {
             low = p.borrowed.filter { $0.value > 1e-9 }.sorted { $0.key < $1.key }.map { .lowHealth(symbol: $0.key, amount: $0.value, health: h) }
         }
         return hot + low + safe
+    }
+
+    public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, lending k: KaminoPosition, names: [PublicKey: String], quotes: [String: PositionQuote] = [:]) -> [MoneyRow] {
+        let base = rows(p.withoutLending, prices: prices, catalog: c, quotes: quotes)
+        let hot = base.prefix { if case .position(_, _, _, true) = $0 { true } else { false } }
+        return Array(hot) + lowHealth(k, names: names) + base.dropFirst(hot.count)
+    }
+
+    public static func lowHealth(_ k: KaminoPosition, names: [PublicKey: String]) -> [MoneyRow] {
+        guard let h = k.health, h < lowHealth else { return [] }
+        return k.borrows.map { (names[$0.reserve] ?? $0.reserve.base58, $0.value) }.sorted { $0.0 < $1.0 }.map { .lowHealth(symbol: $0.0, amount: $0.1, health: h) }
     }
 
     public static func meterFill(distance d: Double) -> Int {
@@ -54,10 +66,10 @@ public struct BalancePart: Equatable, Sendable, Identifiable {
         }
     }
 
-    public static func split(_ p: Portfolio, prices: Prices, catalog c: Catalog) -> [BalancePart] {
+    public static func split(_ p: Portfolio, prices: Prices, catalog c: Catalog, perps: Double? = nil) -> [BalancePart] {
         var stocks = 0.0, crypto = 0.0
         for (k, q) in p.holdings where q > 0 { if c.asset(k)?.kind == .stock { stocks += q * prices[k] } else { crypto += q * prices[k] } }
-        crypto += p.positions.reduce(0) { $0 + $1.margin + $1.funding } + Valuation.positionsPnl(p, prices)
+        crypto += perps ?? Valuation.positionsValue(p, prices)
         return [BalancePart(kind: .cash, value: p.cash), BalancePart(kind: .stocks, value: stocks), BalancePart(kind: .crypto, value: crypto),
                 BalancePart(kind: .private, value: Valuation.privateValue(p, prices, c))].filter { $0.value > 0.005 }
     }

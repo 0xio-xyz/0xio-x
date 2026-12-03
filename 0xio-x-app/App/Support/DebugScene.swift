@@ -4,12 +4,15 @@ import PrivySDK
 import XKit
 
 enum DebugScene {
+    @MainActor static weak var current: AppModel?
+
     static func apply(to model: AppModel) async {
+        await MainActor.run { current = model }
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-XScene"), i + 1 < args.count else { return }
         let scene = args[i + 1]
         guard !["login", "email", "code", "passkey", "invite", "waitlist", "listed"].contains(scene) else { return }
-        let u = AuthUser(id: "debug", method: .email, email: MockAuthService.email, displayName: "Nara", address: MockMarketProvider.address, created: false)
+        let u = AuthUser(id: "debug", method: .email, email: MockAuthService.email, displayName: "Nara", address: Self.arg("-XAddress") ?? MockMarketProvider.address, created: false)
         await model.signedIn(u)
         if args.contains("-XNoPrices") { model.catalogFailed = true }
         if args.contains("-XRisky"), !model.portfolio.positions.isEmpty { model.portfolio.positions[0].margin = 120 }
@@ -42,7 +45,19 @@ enum DebugScene {
             model.sheet = .predict(id, side)
         case "predict-claim":
             await predictReady(model)
-            model.tab = .predict; model.pushes = [.predictMarket(predictID("res"))]; model.sheet = .predictClaim(predictID("res"))
+            let id = predictID(Self.arg("-XMkt") ?? "res"); model.tab = .predict; model.pushes = [.predictMarket(id)]; model.sheet = .predictClaim(id)
+        case "predict-sell", "predict-switch":
+            await predictReady(model)
+            let id = predictID(Self.arg("-XMkt") ?? "0"), side: Outcome = Self.arg("-XSide") == "no" ? .no : .yes
+            model.tab = .predict; model.pushes = [.predictMarket(id)]
+            model.tradePredict(id, scene == "predict-sell" ? .sell : .switchSide, side)
+            if Self.arg("-XReview") != nil { model.predict.draft?.reviewing = true }
+        case "predict-redeem":
+            await predictReady(model)
+            let id = predictID(Self.arg("-XMkt") ?? "await")
+            model.tab = .predict; model.pushes = [.predictMarket(id)]; model.sheet = .predictRedeem(id)
+        case "predict-search": await predictReady(model); model.tab = .predict; model.pushes = [.predictSearch]
+        case "predict-list": await predictReady(model); model.tab = .predict; model.sheet = .predictList(Self.arg("-XList") ?? "await")
         case "predict-result":
             await predictReady(model)
             let claim = Self.arg("-XClaim") != nil
@@ -53,7 +68,7 @@ enum DebugScene {
             default: .pending
             }
             model.tab = .predict
-            model.predict.job = PredictJob(market: predictID(claim ? "res" : "0"), claim: claim, side: .yes, amount: claim ? 50_000_000 : 84_430_000,
+            model.predict.job = PredictJob(market: predictID(claim ? "res" : "0"), action: claim ? .claim : .buy, side: .yes, amount: claim ? 50_000_000 : 84_430_000,
                                            signature: "5aHiSoFtBnTyVwojoBriwijzrVbs8uVwLXyEcBaZm2jQ1sUB4wJdb5rdhqyJAV26MX1GGrYuooPoUsC9PdNUfC4D", state: state)
             model.pushes = [.predictMarket(predictID(claim ? "res" : "0")), .predictResult]
         case "transfer-in": model.pushes = [.transferIn]
@@ -67,8 +82,8 @@ enum DebugScene {
         case "borrow": model.tab = .lend; model.sheet = .lend(.borrow, "USDC")
         case "cash": model.sheet = .cash
         case "cashout": model.tab = .profile; model.sheet = .cashOut
-        case "private": model.sheet = .shield(.send, "USDC")
-        case "private-review": model.sheet = .confirm(.shield(kind: .send, symbol: "USDC", amount: 80, recipient: model.catalog?.recipients.first))
+        case "private" where AppConfig.privacyEnabled: model.sheet = .shield(.send, "USDC")
+        case "private-review" where AppConfig.privacyEnabled: model.sheet = .confirm(.shield(kind: .send, symbol: "USDC", amount: 80, recipient: model.catalog?.recipients.first))
         case "profile": await predictReady(model); model.tab = .profile
         case "margin": model.tab = .profile; if let p = model.portfolio.positions.first { model.sheet = .margin(p.id) }
         case "notifications":
@@ -104,11 +119,26 @@ enum DebugScene {
     }
 
     static func predictReady(_ model: AppModel) async {
+        if Self.arg("-XScene")?.hasPrefix("predict") == true { model.tab = .predict }
         if let s = model.scope { await model.predict.start(s) }
+        for _ in 0..<40 where !model.predict.loaded || (Self.arg("-XMkt").map { model.predict.listed($0) == nil && $0.count > 30 } ?? false) {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
     }
 
-    static func predictID(_ k: String) -> String {
-        k == "res" ? MockPredictChain.resolved.id : MockPredictChain.open[min(Int(k) ?? 0, MockPredictChain.open.count - 1)].id
+    @MainActor static func predictID(_ k: String) -> String {
+        let p = current?.predict
+        if let p, p.source is MockPredictChain == false {
+            let now = Date(), t = Int64(now.timeIntervalSince1970), board = p.board(at: now), all = board.sections.flatMap(\.items) + (board.hero.map { [$0] } ?? [])
+            if p.listed(k) != nil { return k }
+            switch k {
+            case "res": return all.first { $0.market.phase(at: t) == .settled }?.id ?? k
+            case "await": return board.awaiting.first?.id ?? k
+            default: return board.hero?.id ?? all.first?.id ?? k
+            }
+        }
+        if k == "await" { return MockPredictChain.resolved.id }
+        return k == "res" ? MockPredictChain.resolved.id : MockPredictChain.open[min(Int(k) ?? 0, MockPredictChain.open.count - 1)].id
     }
 
     static func alertDemo(_ model: AppModel) async {

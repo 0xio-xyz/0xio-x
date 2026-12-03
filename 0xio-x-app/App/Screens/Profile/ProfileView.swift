@@ -24,7 +24,6 @@ struct ProfileView: View {
         }
         .scrollIndicators(.hidden)
         .background(X.paper)
-        .overlay(alignment: .top) { StatusBacking() }
         #if DEBUG
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-XBottom") ? .bottom : .top)
         .onAppear { if DebugScene.arg("-XFilter") == "predictions" { filter = .predictions } }
@@ -33,11 +32,11 @@ struct ProfileView: View {
 
     @ViewBuilder var portfolio: some View {
         if let c = model.catalog {
-            let p = model.portfolio, px = model.prices
-            let parts = BalancePart.split(p, prices: px, catalog: c)
-            let rows = Urgency.rows(p, prices: px, catalog: c, lend: model.lendMarkets)
+            let p = model.plainPortfolio, px = model.prices
+            let parts = BalancePart.split(p, prices: px, catalog: c, perps: model.perpsValue).filter { AppConfig.privacyEnabled || $0.kind != .private }
+            let rows = Urgency.rows(p, prices: px, catalog: c, lending: model.lend.position, names: model.lendNames, quotes: model.perps.quotes)
             let preds = model.predict.positions(at: model.now)
-            if parts.isEmpty && p.positions.isEmpty && p.borrowed.isEmpty && preds.isEmpty {
+            if parts.isEmpty && p.positions.isEmpty && model.lend.position.isEmpty && preds.isEmpty {
                 VStack(spacing: 22) {
                     MarkView(size: 64)
                         .frame(width: 112, height: 112)
@@ -81,7 +80,7 @@ struct ProfileView: View {
                         }
                     }
                     balance(p, px, c)
-                    lending(p, px, c, lowShown: rows.contains { if case .lowHealth = $0 { true } else { false } })
+                    lending(lowShown: rows.contains { if case .lowHealth = $0 { true } else { false } })
                 }
             }
         } else {
@@ -90,7 +89,7 @@ struct ProfileView: View {
     }
 
     func total(_ p: Portfolio, _ px: Prices, _ c: Catalog) -> some View {
-        let t = Valuation.total(p, px, c), d = Valuation.dayChange(p, px, c, opens: model.feed?.opens ?? [:])
+        let t = Valuation.total(p, px, c, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed, d = Valuation.dayChange(p, px, c, opens: model.feed?.opens ?? [:])
         return VStack(alignment: .leading, spacing: 0) {
             Text("Total").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20)
             Rolling(text: Format.usd(t), font: .x(40, .heavy)).tracking(-0.8).frame(height: 48).minimumScaleFactor(0.6)
@@ -146,8 +145,8 @@ struct ProfileView: View {
     }
 
     @ViewBuilder func balance(_ p: Portfolio, _ px: Prices, _ c: Catalog) -> some View {
-        let held = p.holdings.filter { $0.value > 1e-9 }.sorted { $0.value * px[$0.key] > $1.value * px[$1.key] }
-        let priv = Valuation.privateValue(p, px, c)
+        let held = p.holdings.filter { $0.value * px[$0.key] > 0.005 }.sorted { $0.value * px[$0.key] > $1.value * px[$1.key] }
+        let priv = AppConfig.privacyEnabled ? Valuation.privateValue(p, px, c) : 0
         if p.cash > 0.005 || !held.isEmpty || priv > 0.005 {
             h2("Balance")
             Card {
@@ -157,9 +156,9 @@ struct ProfileView: View {
                 ForEach(held, id: \.key) { k, q in
                     let ch = model.feed?.change(k) ?? 0
                     ProfileRow(icon: .ticker(k), title: k, value: Format.usd(q * px[k]), sub: Format.quantity(q, digits: q < 1 ? 3 : 2) + " " + k,
-                               subValue: (ch < 0 ? "" : "+") + String(format: "%.2f%%", ch * 100), subColor: ch < 0 ? X.down : X.up) { model.choose(k) }
+                               subValue: Format.percent(ch), subColor: ch < 0 ? X.down : X.up) { model.choose(k) }
                 }
-                if priv > 0.005 {
+                if AppConfig.privacyEnabled, priv > 0.005 {
                     let n = p.privateBalances.filter { $0.value > 1e-9 }.count
                     ProfileRow(icon: .glyph(.private), title: "Private", value: model.privateShown ? Format.usd(priv) : nil, masked: !model.privateShown,
                                sub: "\(n) " + (n == 1 ? "token" : "tokens")) {
@@ -177,21 +176,21 @@ struct ProfileView: View {
         }
     }
 
-    @ViewBuilder func lending(_ p: Portfolio, _ px: Prices, _ c: Catalog, lowShown: Bool) -> some View {
-        let sup = p.supplied.filter { $0.value > 1e-9 }.sorted { $0.key < $1.key }
-        let debt = lowShown ? [] : p.borrowed.filter { $0.value > 1e-9 }.sorted { $0.key < $1.key }
-        let h = LendMath.health(p, px, c, model.lendMarkets)
+    @ViewBuilder func lending(lowShown: Bool) -> some View {
+        let store = model.lend, k = store.position, rs = store.byAddress
+        let sup = k.deposits.sorted { $0.value > $1.value }
+        let debt = lowShown ? [] : k.borrows.sorted { $0.value > $1.value }
         if !sup.isEmpty || !debt.isEmpty {
             h2("Lending")
             Card {
-                ForEach(sup, id: \.key) { k, v in
-                    ProfileRow(icon: .glyph(.supply), title: "Deposited " + k, value: Format.usd(v * (c.isStable(k) ? 1 : px[k])),
-                               sub: Format.rate(model.market(k)?.earn ?? 0) + " Earn APY") { model.tab = .lend; model.openLendMarket(k) }
+                ForEach(sup, id: \.reserve) { d in
+                    ProfileRow(icon: .glyph(.supply), title: "Deposited " + (rs[d.reserve]?.name ?? ""), value: Format.usd(d.value),
+                               sub: Format.rate(rs[d.reserve]?.supplyAPY ?? 0) + " Earn APY") { model.tab = .lend; model.openLendMarket(d.reserve.base58) }
                 }
-                ForEach(debt, id: \.key) { k, v in
-                    ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + k, value: Format.usd(v * (c.isStable(k) ? 1 : px[k])),
-                               sub: Format.rate(model.market(k)?.borrow ?? 0) + " Borrow APY",
-                               subValue: h.map { "Health " + String(format: "%.2f", $0) }, subColor: X.accent) { model.tab = .lend; model.openLendMarket(k) }
+                ForEach(debt, id: \.reserve) { b in
+                    ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + (rs[b.reserve]?.name ?? ""), value: Format.usd(b.value),
+                               sub: Format.rate(rs[b.reserve]?.borrowAPY ?? 0) + " Borrow APY",
+                               subValue: k.health.map { "Health " + String(format: "%.2f", $0) }, subColor: X.accent) { model.tab = .lend; model.openLendMarket(b.reserve.base58) }
                 }
             }
         }
@@ -341,17 +340,20 @@ struct UrgentRow: View {
     var body: some View {
         switch row {
         case let .position(p, d, l, hot):
-            let pnl = PerpMath.pnl(side: p.side, size: p.size, entry: p.entry, mark: model.prices[p.symbol])
+            let q = model.perps.quotes[p.id], onChain = model.perps.owns(p.id)
+            let pnl = q?.pnl ?? PerpMath.pnl(side: p.side, size: p.size, entry: p.entry, mark: model.prices[p.symbol])
             ProfileRow(icon: .ticker(p.symbol), title: LiveRisk.title(symbol: p.symbol, side: p.side, leverage: p.leverage),
-                       value: Format.signedUSD(pnl), valueColor: pnl < 0 ? X.down : X.up, live: model.prices[p.symbol],
-                       sub: LiveRisk.percent(d) + " to liquidation", subValue: l.map(Format.price), subColor: X.ink) {
+                       value: Format.signedUSD(pnl), valueColor: pnl < 0 ? X.down : X.up, live: q?.mark ?? model.prices[p.symbol],
+                       sub: LiveRisk.percent(d) + " to liquidation", subValue: (q?.liquidation ?? l).map(Format.price), subColor: X.ink) {
                 if hot {
                     RiskMeter(fill: Urgency.meterFill(distance: d)).padding(.top, 6)
-                    HStack(spacing: 8) {
-                        RowAct(title: "Add margin") { model.sheet = .margin(p.id) }
-                        RowAct(title: "Close", ink: false) { model.sheet = .confirm(.closePosition(id: p.id)) }
+                    if !onChain {
+                        HStack(spacing: 8) {
+                            RowAct(title: "Add margin") { model.sheet = .margin(p.id) }
+                            RowAct(title: "Close", ink: false) { model.sheet = .confirm(.closePosition(id: p.id)) }
+                        }
+                        .padding(.top, 8)
                     }
-                    .padding(.top, 8)
                 }
             } tap: { model.openPerp(p.symbol) }
         case let .lowHealth(s, v, h):

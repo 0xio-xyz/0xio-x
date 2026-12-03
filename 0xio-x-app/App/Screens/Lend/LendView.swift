@@ -8,6 +8,7 @@ enum LendFmt {
         n >= 1e9 ? String(format: "$%.2fB", n / 1e9) : n >= 1e6 ? String(format: "$%.2fM", n / 1e6) : n >= 1e3 ? String(format: "$%.2fk", n / 1e3) : Format.usd(n, digits: n < 10 ? 2 : 0)
     }
     static func h(_ v: Double?) -> String { v.map { String(format: "%.2f", $0) } ?? "None" }
+    static func digits(_ r: KaminoReserve, price: Double) -> Int { min(r.decimals, price >= 1000 ? 6 : price >= 10 ? 4 : 2) }
 }
 
 extension X {
@@ -40,27 +41,34 @@ struct LendView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let p = model.portfolio
-        let fresh = p.supplied.values.allSatisfy { $0 <= 1e-12 } && p.borrowed.values.allSatisfy { $0 <= 1e-12 }
+        let store = model.lend
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !fresh && !model.lendMarkets.isEmpty { LendPortfolio().padding(.top, 6) }
-                HStack(spacing: 8) { Text("Markets").font(.x(20, .heavy)); TestTag() }.frame(height: 26).padding(.top, fresh ? 6 : 22).padding(.bottom, 8)
-                HStack(spacing: 10) {
-                    Text("Asset").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Earn APY").frame(width: 76, alignment: .trailing)
-                    Text("Borrow APY").frame(width: 88, alignment: .trailing)
-                }
-                .font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
-                .padding(.horizontal, 16).padding(.bottom, 6)
-                .accessibilityHidden(true)
-                if model.lendMarkets.isEmpty {
-                    ForEach(0..<6, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 8).fill(X.well).frame(height: 24).padding(.horizontal, 16).frame(height: 56)
-                    }
-                    .opacity(0.6)
+                if store.blocked {
+                    if !store.position.isEmpty { LendPortfolio().padding(.top, 6) }
+                    Text("Lend is not available in your region").font(.x(17, .bold)).foregroundStyle(X.muted)
+                        .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
-                    ForEach(model.lendMarkets) { MarketRowLD(market: $0) }
+                    if !store.position.isEmpty { LendPortfolio().padding(.top, 6) }
+                    Text("Markets").font(.x(20, .heavy)).frame(height: 26).padding(.top, store.position.isEmpty ? 6 : 22).padding(.bottom, 8)
+                    HStack(spacing: 10) {
+                        Text("Asset").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Earn APY").frame(width: 76, alignment: .trailing)
+                        Text("Borrow APY").frame(width: 88, alignment: .trailing)
+                    }
+                    .font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
+                    .padding(.horizontal, 16).padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                    if store.reserves.isEmpty {
+                        ForEach(0..<4, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 8).fill(X.well).frame(height: 24).padding(.horizontal, 16).frame(height: 56)
+                        }
+                        .opacity(0.6)
+                        Text(store.loaded && store.failed ? "Could not reach Solana" : " ").font(.x(14, .semibold)).foregroundStyle(X.down)
+                            .frame(maxWidth: .infinity).frame(height: 24)
+                    } else {
+                        ForEach(store.markets) { MarketRowLD(reserve: $0) }
+                    }
                 }
                 Color.clear.frame(height: 120)
             }
@@ -69,6 +77,7 @@ struct LendView: View {
         }
         .scrollIndicators(.hidden)
         .background(X.paper)
+        .refreshable { await model.lend.refresh() }
     }
 }
 
@@ -76,32 +85,29 @@ struct LendPortfolio: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let p = model.portfolio, px = model.prices, lend = model.lendMarkets
-        if let c = model.catalog {
-            let h = LendMath.health(p, px, c, lend), used = LendMath.used(p, px, c, lend), n = LendMath.netAPY(p, px, c, lend)
-            Button { model.openLendPositions() } label: {
-                let cells: [Cell] = [
-                    Cell(label: "Deposited", value: Format.usd(LendMath.deposited(p, px, c))),
-                    Cell(label: "Borrowed", value: Format.usd(LendMath.debt(p, px, c))),
-                    Cell(label: "Net APY", value: (n < 0 ? "" : "+") + LendFmt.pct(n, 2), color: n < 0 ? X.inkDown : X.inkUp),
-                    Cell(label: "Earned", value: "+" + Format.usd(p.lendEarned), color: X.inkUp),
-                ] + (h.map { [Cell(label: "Health", value: LendFmt.h($0), dots: (min(1, max(0, ($0 - 1) / 2)), 20))] } ?? [])
-                  + (p.collateral.isEmpty ? [] : [Cell(label: "Borrow capacity", value: LendFmt.pct(used, 0) + " used", dots: (used, 12))])
-                Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 0) {
-                    ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { i in
-                        GridRow {
-                            cell(cells[i])
-                            if i + 1 < cells.count { cell(cells[i + 1]) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
-                        }
+        let store = model.lend, p = store.position
+        let h = p.health, used = p.used, raw = p.netAPY(store.byAddress), n = abs(raw) < 0.00005 ? 0 : raw
+        Button { model.openLendPositions() } label: {
+            let cells: [Cell] = [
+                Cell(label: "Deposited", value: Format.usd(p.deposited)),
+                Cell(label: "Borrowed", value: Format.usd(p.borrowed)),
+                Cell(label: "Net APY", value: (n < 0 ? "" : "+") + LendFmt.pct(n, 2), color: n < 0 ? X.inkDown : X.inkUp),
+            ] + (h.map { [Cell(label: "Health", value: LendFmt.h($0), dots: (min(1, max(0, ($0 - 1) / 2)), 20))] } ?? [])
+              + (p.allowed > 0 ? [Cell(label: "Borrow capacity", value: LendFmt.pct(used, 0) + " used", dots: (used, 12))] : [])
+            Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 0) {
+                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { i in
+                    GridRow {
+                        cell(cells[i])
+                        if i + 1 < cells.count { cell(cells[i + 1]) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                     }
                 }
-                .padding(6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(InkShape(radius: 22))
             }
-            .buttonStyle(PressStyle(scale: 0.99))
-            .accessibilityHint("Opens positions")
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(InkShape(radius: 22))
         }
+        .buttonStyle(PressStyle(scale: 0.99))
+        .accessibilityHint("Opens positions")
     }
 
     struct Cell {
@@ -126,12 +132,14 @@ struct LendPortfolio: View {
 }
 
 struct MarketRowLD: View {
-    let market: LendMarket
+    let reserve: KaminoReserve
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let k = market.symbol, px = model.catalog?.isStable(k) == true ? 1 : model.prices[k]
-        Button { model.openLendMarket(k) } label: {
+        let r = reserve, k = r.name, px = model.lend.price(r)
+        let earn = LendFmt.pct(r.supplyAPY), owe = r.canBorrow ? LendFmt.pct(r.borrowAPY) : " "
+        let label = k + " price " + Format.usd(px) + " Earn APY " + earn + (r.canBorrow ? " Borrow APY " + owe : "")
+        Button { model.openLendMarket(r.id) } label: {
             let price = Rolling(text: Format.usd(px, digits: px >= 1000 ? 0 : 2), font: .x(15, .semibold), tick: px).fixedSize()
             HStack(spacing: 10) {
                 CoinIcon(symbol: k, size: 28)
@@ -147,8 +155,8 @@ struct MarketRowLD: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(LendFmt.pct(market.earn)).font(.x(22, .heavy)).foregroundStyle(X.up).fixedSize().frame(width: 76, alignment: .trailing)
-                Text(LendFmt.pct(market.borrow)).font(.x(22, .heavy)).fixedSize().frame(width: 88, alignment: .trailing)
+                Text(earn).font(.x(22, .heavy)).foregroundStyle(X.up).fixedSize().frame(width: 76, alignment: .trailing)
+                Text(owe).font(.x(22, .heavy)).fixedSize().frame(width: 88, alignment: .trailing)
             }
             .lineLimit(1)
             .foregroundStyle(X.ink)
@@ -158,7 +166,7 @@ struct MarketRowLD: View {
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(k + " price " + Format.usd(px) + " Earn APY " + LendFmt.pct(market.earn) + " Borrow APY " + LendFmt.pct(market.borrow))
+        .accessibilityLabel(label)
     }
 }
 
@@ -205,78 +213,42 @@ extension LiRow where Mid == EmptyView, After == EmptyView {
     }
 }
 
-struct CollateralSwitch: View {
-    let symbol: String
-    let on: Bool
-    var onInk = false
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        Button { model.sheet = .confirm(.setCollateral(symbol: symbol, on: !on)) } label: {
-            ZStack(alignment: on ? .trailing : .leading) {
-                Capsule().fill(on ? AnyShapeStyle(onInk ? AnyShapeStyle(X.paper) : AnyShapeStyle(X.inkGradient)) : AnyShapeStyle(onInk ? X.inkOff : X.well)).frame(width: 36, height: 22)
-                Circle().fill(on && onInk ? X.ink : X.raise).frame(width: 18, height: 18).shadow(color: X.shadow.opacity(0.3), radius: 1.5, y: 1).padding(2)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Use " + symbol + " as collateral")
-        .accessibilityValue(on ? "On" : "Off")
-        .accessibilityAddTraits(.isToggle)
-    }
-}
-
 struct LendPositionsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let p = model.portfolio, px = model.prices, lend = model.lendMarkets
-        let c = model.catalog
-        let bks = LendMath.borrowed(p).sorted { a, b in
-            guard let c else { return a < b }
-            return (LendMath.health(p, for: a, px, c, lend) ?? 9) < (LendMath.health(p, for: b, px, c, lend) ?? 9)
-        }
-        let dks = p.supplied.filter { $0.value > 1e-12 }.keys.sorted { (model.market($0)?.utilization ?? 0) > (model.market($1)?.utilization ?? 0) }
-        let depV = c.map { LendMath.deposited(p, px, $0) } ?? 0
+        let store = model.lend, p = store.position, rs = store.byAddress
+        let bks = p.borrows.sorted { $0.value > $1.value }
+        let dks = p.deposits.sorted { $0.value > $1.value }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 LendNav(back: "Lend")
-                HStack(spacing: 8) { Text("Positions").font(.x(34, .heavy)).tracking(-0.7); TestTag() }.frame(height: 44).padding(.top, 4).padding(.bottom, 10)
-                if bks.isEmpty && dks.isEmpty {
-                    VStack(spacing: 22) {
-                        MarkView(size: 64).frame(width: 112, height: 112).raised(30)
-                        PrimaryButton(title: "Add cash", height: 52) { model.sheet = .cash }.frame(width: 180)
-                    }
-                    .frame(maxWidth: .infinity).padding(.top, 30)
-                }
-                if !bks.isEmpty, let c {
-                    header("Borrows", "APY", "Interest")
+                Text("Positions").font(.x(34, .heavy)).tracking(-0.7).frame(height: 44).padding(.top, 4).padding(.bottom, 10)
+                if !bks.isEmpty {
+                    header("Borrows", "APY", "Value")
                     VStack(spacing: 0) {
-                        ForEach(bks, id: \.self) { k in
-                            let hh = LendMath.health(p, for: k, px, c, lend)
-                            Button { model.openLendMarket(k) } label: {
-                                VStack(spacing: 0) {
-                                    prow(LendFmt.q(p.borrowed[k] ?? 0, k), LendFmt.pct(model.market(k)?.borrow ?? 0), "-" + Format.usd(p.lendPaid), X.down)
-                                    LiRow(label: "Health", value: LendFmt.h(hh)) { Dots(fraction: ((hh ?? 1) - 1) / 2, count: 20) } after: { EmptyView() }
-                                }
-                                .foregroundStyle(X.ink).contentShape(Rectangle())
+                        ForEach(bks, id: \.reserve) { b in
+                            let r = rs[b.reserve]
+                            Button { model.openLendMarket(b.reserve.base58) } label: {
+                                prow(LendFmt.q(b.amount, r?.name ?? ""), LendFmt.pct(r?.borrowAPY ?? 0), Format.usd(b.value))
+                                    .foregroundStyle(X.ink).contentShape(Rectangle())
                             }
                             .buttonStyle(RowStyle())
                         }
+                        LiRow(label: "Health", value: LendFmt.h(p.health)) { Dots(fraction: ((p.health ?? 1) - 1) / 2, count: 20) } after: { EmptyView() }
                     }
                     .padding(.vertical, 4).raised(20)
                 }
                 if !dks.isEmpty {
-                    header("Deposits", "APY", "Earned")
+                    header("Deposits", "APY", "Value")
                     VStack(spacing: 0) {
-                        ForEach(dks, id: \.self) { k in
-                            let v = (p.supplied[k] ?? 0) * (c?.isStable(k) == true ? 1 : px[k])
-                            Button { model.openLendMarket(k) } label: {
-                                prow(LendFmt.q(p.supplied[k] ?? 0, k), LendFmt.pct(model.market(k)?.earn ?? 0), "+" + Format.usd(depV > 0 ? p.lendEarned * v / depV : 0), X.up)
+                        ForEach(dks, id: \.reserve) { d in
+                            let r = rs[d.reserve]
+                            Button { model.openLendMarket(d.reserve.base58) } label: {
+                                prow(LendFmt.q(d.amount, r?.name ?? ""), LendFmt.pct(r?.supplyAPY ?? 0), Format.usd(d.value))
                                     .foregroundStyle(X.ink).contentShape(Rectangle())
                             }
                             .buttonStyle(RowStyle())
-                            LiRow(label: "Use as collateral") { Spacer(minLength: 0) } after: { CollateralSwitch(symbol: k, on: p.collateral.contains(k)).padding(.trailing, -4) }
                         }
                     }
                     .padding(.vertical, 4).raised(20)
@@ -298,11 +270,11 @@ struct LendPositionsView: View {
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
     }
 
-    func prow(_ a: String, _ b: String, _ c: String, _ color: Color) -> some View {
+    func prow(_ a: String, _ b: String, _ c: String) -> some View {
         HStack(spacing: 12) {
             Text(a).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
             Text(b).frame(width: 76, alignment: .trailing)
-            Text(c).foregroundStyle(color).frame(width: 84, alignment: .trailing)
+            Text(c).frame(width: 84, alignment: .trailing)
         }
         .font(.x(16, .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
         .padding(.horizontal, 16).frame(minHeight: 50)
@@ -312,13 +284,11 @@ struct LendPositionsView: View {
 struct LendMarketView: View {
     let symbol: String
     @Environment(AppModel.self) private var model
-    @State private var history: RateHistory?
-    @State private var scrub: Int?
 
     var body: some View {
-        let k = symbol, p = model.portfolio, px = model.prices, lend = model.lendMarkets, m = model.market(k)
-        let price = model.catalog?.isStable(k) == true ? 1 : px[k]
-        let dep = p.supplied[k] ?? 0, bor = p.borrowed[k] ?? 0
+        let store = model.lend, r = store.reserve(symbol), p = store.position
+        let price = r.map(store.price) ?? 0, k = r?.name ?? symbol
+        let dep = r.map { p.deposit($0.address) } ?? 0, bor = r.map { p.borrow($0.address) } ?? 0
         let fromPositions = model.pushes.count > 1
         ZStack(alignment: .bottom) {
             ScrollView {
@@ -331,21 +301,19 @@ struct LendMarketView: View {
                         Rolling(text: Format.usd(price), font: .x(20, .bold), tick: price).fixedSize()
                     }
                     .frame(height: 44).padding(.top, 4).padding(.bottom, 10)
-                    if (dep > 0 || bor > 0), let c = model.catalog {
-                        let hh = LendMath.health(p, for: k, px, c, lend)
+                    if dep > 0 || bor > 0 {
                         VStack(spacing: 0) {
                             if dep > 0 {
                                 ViewThatFits(in: .horizontal) {
-                                    LiRow(label: "Deposited", value: LendFmt.q(dep, k), valueColor: X.paper, onInk: true) { EmptyView() } after: { withdraw(k, wide: false) }
+                                    LiRow(label: "Deposited", value: LendFmt.q(dep, k), valueColor: X.paper, onInk: true) { EmptyView() } after: { withdraw(wide: false) }
                                     VStack(spacing: 0) {
                                         LiRow(label: "Deposited", value: LendFmt.q(dep, k), valueColor: X.paper, onInk: true)
-                                        withdraw(k, wide: true).padding(.horizontal, 16).padding(.bottom, 10)
+                                        withdraw(wide: true).padding(.horizontal, 16).padding(.bottom, 10)
                                     }
                                 }
                             }
                             if bor > 0 { LiRow(label: "Borrowed", value: LendFmt.q(bor, k), valueColor: X.paper, onInk: true) }
-                            if let hh { LiRow(label: "Health", value: LendFmt.h(hh), valueColor: X.paper, onInk: true) { Dots(fraction: (hh - 1) / 2, count: 20, onInk: true) } after: { EmptyView() } }
-                            if dep > 0 { LiRow(label: "Use as collateral", onInk: true) { Spacer(minLength: 0) } after: { CollateralSwitch(symbol: k, on: p.collateral.contains(k), onInk: true).padding(.trailing, -4) } }
+                            if let hh = p.health { LiRow(label: "Health", value: LendFmt.h(hh), valueColor: X.paper, onInk: true) { Dots(fraction: (hh - 1) / 2, count: 20, onInk: true) } after: { EmptyView() } }
                         }
                         .padding(.vertical, 4)
                         .background(InkShape(radius: 20))
@@ -353,49 +321,41 @@ struct LendMarketView: View {
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
-                            stat("Earn APY", m.map { LendFmt.pct($0.earn) } ?? " ", ink: true)
-                            stat("Borrow APY", m.map { LendFmt.pct($0.borrow) } ?? " ", ink: false)
+                            stat("Earn APY", r.map { LendFmt.pct($0.supplyAPY) } ?? " ", ink: true)
+                            stat("Borrow APY", r.map { $0.canBorrow ? LendFmt.pct($0.borrowAPY) : "Off" } ?? " ", ink: false)
                         }
                         VStack(spacing: 8) {
-                            stat("Earn APY", m.map { LendFmt.pct($0.earn) } ?? " ", ink: true)
-                            stat("Borrow APY", m.map { LendFmt.pct($0.borrow) } ?? " ", ink: false)
+                            stat("Earn APY", r.map { LendFmt.pct($0.supplyAPY) } ?? " ", ink: true)
+                            stat("Borrow APY", r.map { $0.canBorrow ? LendFmt.pct($0.borrowAPY) : "Off" } ?? " ", ink: false)
                         }
                     }
                     .padding(.bottom, 8)
-                    .opacity(m == nil ? 0.5 : 1)
-                    RateChart(history: history, scrub: $scrub, market: m)
-                        .padding(.bottom, 8)
+                    .opacity(r == nil ? 0.5 : 1)
                     VStack(spacing: 0) {
-                        LiRow(label: "Total deposits", value: m.map { LendFmt.big($0.deposits * price) } ?? " ")
-                        LiRow(label: "Total borrows", value: m.map { LendFmt.big($0.borrows * price) } ?? " ")
-                        LiRow(label: "Available liquidity", value: m.map { LendFmt.big($0.available * price) } ?? " ")
-                        LiRow(label: "Utilization", value: m.map { LendFmt.pct($0.utilization) } ?? " ") { Dots(fraction: m?.utilization ?? 0, count: 20) } after: { EmptyView() }
-                        LiRow(label: "Liquidity fee", value: m.map { LendFmt.pct($0.fee, 0) } ?? " ")
-                        LiRow(label: "Borrow up to", value: m.map { LendFmt.pct($0.ltv, 0) } ?? " ")
-                        LiRow(label: "Liquidation at", value: m.map { LendFmt.pct($0.liquidationThreshold, 0) } ?? " ")
+                        LiRow(label: "Total deposits", value: r.map { LendFmt.big($0.totalSupply / $0.scale * price) } ?? " ")
+                        LiRow(label: "Total borrows", value: r.map { LendFmt.big($0.borrowed / $0.scale * price) } ?? " ")
+                        LiRow(label: "Available liquidity", value: r.map { LendFmt.big(Double($0.available) / $0.scale * price) } ?? " ")
+                        LiRow(label: "Utilization", value: r.map { LendFmt.pct($0.utilization) } ?? " ") { Dots(fraction: r?.utilization ?? 0, count: 20) } after: { EmptyView() }
+                        LiRow(label: "Liquidity fee", value: r.map { LendFmt.pct(Double($0.protocolTakeRate) / 100, 0) } ?? " ")
+                        LiRow(label: "Borrow up to", value: r.map { LendFmt.pct(Double($0.ltv) / 100, 0) } ?? " ")
+                        LiRow(label: "Liquidation at", value: r.map { LendFmt.pct(Double($0.liquidationThreshold) / 100, 0) } ?? " ")
                     }
                     .padding(.vertical, 4).raised(20)
-                    .opacity(m == nil ? 0.5 : 1)
+                    .opacity(r == nil ? 0.5 : 1)
                     Color.clear.frame(height: 150)
                 }
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
             #if DEBUG
-            #if DEBUG
             .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-XBottom") ? .bottom : .top)
             #endif
-            #endif
-            LendActionBar(symbol: k)
-        }
-        .task(id: k) {
-            guard history == nil, let s = model.scope else { return }
-            history = try? await model.lending.history(k, for: s)
+            if let r { LendActionBar(reserve: r) }
         }
     }
 
-    func withdraw(_ k: String, wide: Bool) -> some View {
-        Button { model.sheet = .lend(.withdraw, k) } label: {
+    func withdraw(wide: Bool) -> some View {
+        Button { model.sheet = .lend(.withdraw, symbol) } label: {
             Text("Withdraw").font(.x(15, .semibold)).foregroundStyle(X.paper).lineLimit(1).fixedSize()
                 .padding(.horizontal, 16).frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
                 .background(X.paper.opacity(0.12), in: Capsule())
@@ -415,127 +375,34 @@ struct LendMarketView: View {
     }
 }
 
-struct RateChart: View {
-    let history: RateHistory?
-    @Binding var scrub: Int?
-    let market: LendMarket?
-    let rows = 20, cols = 26
-    static let months = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"]
-
-    var body: some View {
-        let e = history?.earn ?? [], b = history?.borrow ?? []
-        let all = e + b, lo = (all.min() ?? 0) * 0.9, hi = max((all.max() ?? 1) * 1.05, lo + 1e-6)
-        let y = { (v: Double) in Int(((v - lo) / (hi - lo) * Double(rows - 1)).rounded()) }
-        let ea = e.isEmpty ? 0 : e.reduce(0, +) / Double(e.count), ba = b.isEmpty ? 0 : b.reduce(0, +) / Double(b.count)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                if let at = scrub, at < e.count {
-                    Text(Self.months[min(11, at * 12 / cols)]).font(.x(17, .heavy))
-                    kv("Earn", LendFmt.pct(e[at]), X.up)
-                    kv("Borrow", LendFmt.pct(b[at]), X.ink)
-                    Spacer(minLength: 0)
-                } else {
-                    legend("Earn APY", X.up)
-                    legend("Borrow APY", X.ink)
-                    Spacer(minLength: 0)
-                    Text("Past year").font(.x(13, .semibold)).foregroundStyle(X.muted)
-                }
-            }
-            .frame(minHeight: 22)
-            HStack(alignment: .top, spacing: 4) {
-                Canvas { g, size in
-                    guard !e.isEmpty else { return }
-                    let cw = (size.width - CGFloat(cols - 1) * 2) / CGFloat(cols), rh = (size.height - CGFloat(rows - 1) * 2) / CGFloat(rows)
-                    for c in 0..<min(cols, e.count) {
-                        for r in 0..<rows {
-                            let rr = r
-                            let color: Color? = y(b[c]) == rr ? X.ink : y(e[c]) == rr ? X.up : rr == y(ba) ? X.ink.opacity(0.16) : rr == y(ea) ? X.up.opacity(0.22) : c == scrub ? X.accent.opacity(0.22) : nil
-                            guard let color else { continue }
-                            let rect = CGRect(x: CGFloat(c) * (cw + 2), y: size.height - CGFloat(r + 1) * rh - CGFloat(r) * 2, width: cw, height: rh)
-                            g.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(color))
-                        }
-                    }
-                }
-                .frame(height: 100)
-                .overlay { GeometryReader { geo in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    guard !e.isEmpty else { return }
-                    let i = min(cols - 1, max(0, Int(v.location.x / geo.size.width * CGFloat(cols))))
-                    if scrub != i { scrub = i }
-                }.onEnded { _ in scrub = nil }) } }
-                .sensoryFeedback(.selection, trigger: scrub)
-                ZStack(alignment: .topTrailing) {
-                    if let m = market, !e.isEmpty {
-                        let yb = y(m.borrow), ye = min(y(m.earn), yb - 4)
-                        Text(LendFmt.pct(m.borrow)).font(.x(15, .heavy)).fixedSize()
-                            .position(x: 24, y: 100 - CGFloat(yb) / CGFloat(rows - 1) * 100)
-                        Text(LendFmt.pct(m.earn)).font(.x(15, .heavy)).foregroundStyle(X.up).fixedSize()
-                            .position(x: 24, y: 100 - CGFloat(max(0, ye)) / CGFloat(rows - 1) * 100)
-                    }
-                }
-                .frame(width: 48, height: 100)
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Earn APY " + LendFmt.pct(market?.earn ?? 0) + " and Borrow APY " + LendFmt.pct(market?.borrow ?? 0) + " today, past year")
-            Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 2) {
-                GridRow {
-                    Color.clear.frame(height: 1).gridCellUnsizedAxes([.horizontal, .vertical])
-                    Text("Low"); Text("Average"); Text("High")
-                }
-                .font(.x(12, .semibold)).foregroundStyle(X.muted)
-                rangeRow("Earn", RateHistory.range(e), X.up)
-                rangeRow("Borrow", RateHistory.range(b), X.ink)
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .raised(18)
-        .opacity(history == nil ? 0.5 : 1)
-    }
-
-    func rangeRow(_ label: String, _ r: RateHistory.Range, _ color: Color) -> some View {
-        GridRow {
-            Text(label).font(.x(13, .semibold)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
-            Text(history == nil ? " " : LendFmt.pct(r.low))
-            Text(history == nil ? " " : LendFmt.pct(r.average))
-            Text(history == nil ? " " : LendFmt.pct(r.high))
-        }
-        .font(.x(15, .heavy)).foregroundStyle(color).monospacedDigit()
-    }
-
-    func legend(_ t: String, _ c: Color) -> some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 9, height: 9)
-            Text(t)
-        }
-        .font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1)
-    }
-
-    func kv(_ l: String, _ v: String, _ c: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(l).font(.x(13, .semibold)).foregroundStyle(X.muted)
-            Text(v).font(.x(17, .heavy)).foregroundStyle(c)
-        }
-    }
-}
-
 struct LendActionBar: View {
-    let symbol: String
+    let reserve: KaminoReserve
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let k = symbol, p = model.portfolio
-        let limit = model.catalog.map { LendMath.limit(p, for: k, model.prices, $0, model.lendMarkets) } ?? 0
-        let bor = (p.borrowed[k] ?? 0) > 1e-12
-        let ready = model.market(k) != nil
-        HStack(spacing: 8) {
-            PrimaryButton(title: "Deposit", enabled: ready, height: 52) { model.sheet = .lend(.deposit, k) }
-            if limit > 0 {
-                PrimaryButton(title: "Borrow", enabled: ready, dark: false, height: 52) { model.sheet = .lend(.borrow, k) }
-            } else {
-                PrimaryButton(title: "Add collateral", enabled: ready, dark: false, height: 52) { model.sheet = .collateralPick(k) }
+        let r = reserve, k = r.id, p = model.lend.position
+        let owes = p.borrow(r.address) > 1e-12, holds = p.deposit(r.address) > 0
+        let other = p.deposits.contains { $0.reserve != r.address && (model.lend.byAddress[$0.reserve]?.canBeCollateral ?? false) }
+        let open = !model.lend.blocked
+        VStack(spacing: 6) {
+            Text(open && r.canBorrow && holds && other && !owes ? "Withdraw your " + r.name + " deposit to borrow " + r.name : " ")
+                .font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
+            HStack(spacing: 8) {
+                if open && !owes { PrimaryButton(title: "Deposit", enabled: r.active, height: 52) { model.sheet = .lend(.deposit, k) } }
+                if open && r.canBorrow && !owes {
+                    if other {
+                        PrimaryButton(title: "Borrow", enabled: !holds, dark: false, height: 52) { model.sheet = .lend(.borrow, k) }
+                    } else {
+                        PrimaryButton(title: "Add collateral", dark: false, height: 52) { model.sheet = .collateralPick(k) }
+                    }
+                }
+                if owes {
+                    if open { PrimaryButton(title: "Borrow", enabled: other, dark: false, height: 52) { model.sheet = .lend(.borrow, k) } }
+                    PrimaryButton(title: "Repay", height: 52) { model.sheet = .lend(.repay, k) }
+                }
             }
-            if bor { PrimaryButton(title: "Repay", dark: false, height: 52) { model.sheet = .lend(.repay, k) } }
         }
-        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 10)
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
         .background(LinearGradient(stops: [.init(color: X.paper.opacity(0), location: 0), .init(color: X.paper, location: 0.25)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     }
 }

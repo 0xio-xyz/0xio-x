@@ -58,6 +58,7 @@ struct SheetPageModel {
     var definition: String
     var value: String
     var label: String
+    var tone: Color = X.ink
     var columns: [SheetColumn]
     var head: [String]?
     var rows: [[SheetCell]]
@@ -112,7 +113,7 @@ struct TilePage: View {
             Text(m.title).font(.x(17, .bold)).frame(height: 24)
             Text(m.definition).font(.x(13.5)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.85).frame(height: 20)
             HStack(spacing: 12) {
-                Text(m.value).font(.x(34, .heavy)).tracking(-0.6).monospacedDigit().lineLimit(1).fixedSize()
+                Text(m.value).font(.x(34, .heavy)).tracking(-0.6).monospacedDigit().foregroundStyle(m.tone).lineLimit(1).fixedSize()
                     .contentTransition(.numericText())
                 Text(m.label).font(.x(15, .semibold)).lineSpacing(2).lineLimit(2).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,7 +214,7 @@ struct TilePage: View {
         let ch: String = model.signals.crowding?.assets[k]?.oiChange24hPct.map { SheetNum.signed($0, 2) + "%" } ?? " "
         return [.text(k), .text(SheetNum.big(perps[k]?.openInterest ?? 0)), .text(ch), .text(perps[k]?.venues.map(String.init) ?? " ")]
     }
-    var risk: RiskScore? { model.catalog.map { RiskScore.of(model.portfolio, prices: model.prices, catalog: $0, lend: model.lendMarkets) } }
+    var risk: RiskScore? { model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health) } }
 
     var page: SheetPageModel {
         let g = SheetNum.g, sp = SheetNum.signed
@@ -235,8 +236,9 @@ struct TilePage: View {
                                   ready: r != nil)
         case .flow:
             let w = pick.span, rows = flowRows, net = rows.reduce(0) { $0 + w.of($1.net) }
-            return SheetPageModel(title: "Money flow", definition: "Dollars bought minus sold on Solana, per token.", value: rows.isEmpty ? " " : big(net, sign: true),
-                                  label: "net buying across \(rows.count) tokens on Solana in \(w.label)",
+            let p = FlowMath.phrase(net, amount: big(abs(net)), "across \(rows.count) tokens on Solana in \(w.label)")
+            return SheetPageModel(title: "Money flow", definition: "Dollars bought minus sold on Solana, per token.", value: rows.isEmpty ? " " : p.value,
+                                  label: p.label, tone: rows.isEmpty || net == 0 ? X.ink : net > 0 ? X.up : X.down,
                                   columns: [SheetColumn(trailing: false), SheetColumn(width: 76), SheetColumn(width: 76), SheetColumn(width: 76)], head: ["Token", "Bought", "Sold", "Net"],
                                   rows: rows.map { r in [.text(r.symbol), .text(big(w.of(r.buy))), .text(big(w.of(r.sell))), w.of(r.net) >= 0 ? .up(big(w.of(r.net), sign: true)) : .down(big(w.of(r.net), sign: true))] },
                                   ready: !rows.isEmpty)

@@ -45,7 +45,7 @@ struct NotificationsView: View {
                     }
                     .buttonStyle(RowPress())
                     .accessibilityAddTraits(.isToggle)
-                    row("Private moves", "Never", on: false)
+                    if AppConfig.privacyEnabled { row("Private moves", "Never", on: false) }
                 }
                 .padding(.bottom, 22)
                 label("Quiet hours")

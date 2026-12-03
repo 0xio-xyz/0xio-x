@@ -43,16 +43,36 @@ struct PerpView: View {
     @State private var panel = "pos"
     @State private var mode = "perp"
     @State private var keypad: KeypadTarget?
+    @State private var liveSheet: PerpIntentSheet?
+    @State private var jupiterSheet: JupiterIntentSheet?
+    #if DEBUG
+    @State private var debugTool: AnyView?
+    #endif
 
     enum KeypadTarget: String, Identifiable { case size, limit; var id: String { rawValue } }
 
     var asset: Asset? { model.catalog?.asset(symbol) }
     var params: PerpParams? { model.catalog?.perps[symbol] }
-    var mark: Double { model.prices[symbol] }
+    var velocity: VelocityPerpMarket? { model.perps.venue == .velocity ? model.perps.market(symbol) : nil }
+    var jupiter: JupiterCustody? { model.perps.venue == .jupiter ? model.perps.jupiter.custody(symbol) : nil }
+    var live: Bool { velocity != nil || jupiter != nil }
+    var mark: Double { (velocity != nil ? model.perps.mark(symbol) : jupiter != nil ? model.perps.jupiter.price(symbol) : nil) ?? model.prices[symbol] }
     var notional: Double { AmountInput.value(sizeText) }
     var entryPrice: Double { type == .limit && AmountInput.value(limitText) > 0 ? AmountInput.value(limitText) : mark }
     var digits: Int { Format.priceDigits(mark) }
-    var action: MoneyAction { .perp(symbol: symbol, side: side, notional: notional, leverage: leverage, type: type, limit: type == .limit ? entryPrice : nil) }
+    var orderType: OrderType { jupiter != nil ? .market : type }
+    var action: MoneyAction { .perp(symbol: symbol, side: side, notional: notional, leverage: leverage, type: orderType, limit: orderType == .limit ? entryPrice : nil) }
+    var maxLeverage: Double { jupiter != nil ? model.perps.jupiter.maxLeverage(symbol) : velocity.map(VMath.maxLeverage) ?? asset?.maxLeverage ?? 10 }
+
+    var estimate: Result<VelocityReview, Error>? {
+        guard velocity != nil, notional > 0, let i = model.perps.intent(for: action) else { return nil }
+        return model.perps.estimate(i)
+    }
+
+    var jupiterEstimate: Result<JupiterReview, Error>? {
+        guard jupiter != nil, notional > 0, let i = model.perps.jupiter.intent(for: action) else { return nil }
+        return model.perps.jupiter.estimate(i)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -68,9 +88,15 @@ struct PerpView: View {
                     HStack(alignment: .top, spacing: 8) {
                         entry.frame(width: 200)
                         VStack(spacing: 0) {
-                            PerpBookP1(symbol: symbol, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
-                            FundingP1(symbol: symbol, width: rightW, narrow: rightW < 150).padding(.top, 14)
-                            DataCredit().padding(.horizontal, 4).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                            if let m = velocity {
+                                VelocityBookView(market: m, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
+                            } else if jupiter != nil {
+                                JupiterMarketPanel(symbol: symbol, narrow: rightW < 150)
+                            } else {
+                                PerpBookP1(symbol: symbol, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
+                                FundingP1(symbol: symbol, width: rightW, narrow: rightW < 150).padding(.top, 14)
+                                DataCredit().padding(.horizontal, 4).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         .frame(width: rightW)
                     }
@@ -86,6 +112,21 @@ struct PerpView: View {
             .safeAreaPadding(.bottom, 8)
         }
         .background(X.paper)
+        #if DEBUG
+        .sheet(isPresented: Binding(get: { debugTool != nil }, set: { if !$0 { debugTool = nil } })) {
+            debugTool.presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet).environment(model)
+        }
+        #endif
+        .sheet(item: $liveSheet) { s in
+            PerpReviewSheet(intent: s.intent)
+                .presentationDetents([.large]).presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
+                .environment(model)
+        }
+        .sheet(item: $jupiterSheet) { s in
+            JupiterReviewSheet(intent: s.intent)
+                .presentationDetents([.large]).presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
+                .environment(model)
+        }
         .sheet(item: $keypad) { t in
             PerpKeypadSheet(title: t == .size ? "Size" : "Limit price", text: t == .size ? $sizeText : $limitText, prefix: "$", decimals: t == .size ? 2 : digits)
                 .presentationDetents([.height(470)])
@@ -94,13 +135,43 @@ struct PerpView: View {
                 .presentationBackground(X.sheet)
         }
         .onAppear {
-            leverage = min(leverage, asset?.maxLeverage ?? leverage)
+            leverage = min(leverage, maxLeverage)
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of: "-XLev"), i + 1 < args.count, let v = Double(args[i + 1]) { leverage = min(v, asset?.maxLeverage ?? v) }
+            if let i = args.firstIndex(of: "-XLev"), i + 1 < args.count, let v = Double(args[i + 1]) { leverage = min(v, maxLeverage) }
             if args.contains("-XShort") { side = .short }
             if let i = args.firstIndex(of: "-XSize"), i + 1 < args.count { sizeText = args[i + 1] }
+            if let i = args.firstIndex(of: "-XLimit"), i + 1 < args.count { type = .limit; limitText = args[i + 1] }
+            if let i = args.firstIndex(of: "-XPanel"), i + 1 < args.count { panel = args[i + 1] }
+            if args.contains("-XPerpReview") {
+                Task {
+                    for _ in 0..<60 {
+                        try? await Task.sleep(for: .seconds(1))
+                        if live, notional > 0 { model.sheet = .confirm(action); return }
+                    }
+                }
+            }
+            if let i = args.firstIndex(of: "-XPerpTool"), i + 1 < args.count {
+                let tool = args[i + 1]
+                Task {
+                    for _ in 0..<60 {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard let (p, _) = model.perps.entries.first(where: { $0.0.symbol == symbol }) else { continue }
+                        if let jp = model.perps.jupiter.position(p.id) {
+                            debugTool = tool == "close" ? AnyView(JupiterCloseSheet(position: p, held: jp).presentationDetents([.large])) : AnyView(JupiterProtectSheet(position: p, held: jp))
+                            return
+                        }
+                        if let m = model.perps.market(symbol) {
+                            debugTool = tool == "close" ? AnyView(PerpCloseSheet(position: p, market: m.index, step: Double(m.stepSize) / 1e9).presentationDetents([.large])) : AnyView(PerpProtectSheet(position: p, market: m.index))
+                            return
+                        }
+                    }
+                }
+            }
             #endif
+        }
+        .onChange(of: live) { _, on in
+            if on { leverage = min(leverage, maxLeverage) }
         }
         .onChange(of: mode) { _, m in
             if m == "spot" {
@@ -112,6 +183,16 @@ struct PerpView: View {
 
     var levels: [ChartLevel] {
         var out: [ChartLevel] = []
+        if live {
+            for (p, q) in model.perps.entries where p.symbol == symbol {
+                out.append(ChartLevel(kind: .entry, name: "Entry", price: p.entry))
+                if let l = q.liquidation { out.append(ChartLevel(kind: .liquidation, name: "Liq", price: l)) }
+            }
+            if case .success(let r) = estimate, let l = r.liquidation { out.append(ChartLevel(kind: .newLiquidation, name: "New", price: Double(l) / 1e6)) }
+            if case .success(let r) = jupiterEstimate, let l = r.liquidation { out.append(ChartLevel(kind: .newLiquidation, name: "New", price: Double(l) / 1e6)) }
+            return out
+        }
+        guard AppConfig.mockData else { return out }
         if let p = model.perpPortfolio.positions.first(where: { $0.symbol == symbol }), let a = asset {
             out.append(ChartLevel(kind: .entry, name: "Entry", price: p.entry))
             if let l = PerpMath.liquidation(side: p.side, size: p.size, entry: p.entry, margin: p.margin + p.funding, maintenance: a.maintenance) {
@@ -129,20 +210,20 @@ struct PerpView: View {
             BackButton { model.pop() }.padding(.leading, -12)
             Menu {
                 ForEach(model.catalog?.assets ?? []) { a in
-                    Button(a.symbol + "-PERP") { symbol = a.symbol; sizeText = ""; limitText = ""; leverage = min(leverage, a.maxLeverage) }
+                    Button(a.symbol + "-PERP") { symbol = a.symbol; sizeText = ""; limitText = ""; leverage = min(leverage, model.perps.market(a.symbol).map(VMath.maxLeverage) ?? a.maxLeverage) }
                 }
             } label: {
                 HStack(spacing: 8) {
                     CoinIcon(symbol: symbol, size: 24)
                     Text(symbol + "-PERP").font(.x(16, .semibold)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
-                    TestTag(small: true)
+                    if !live { TestTag(small: true) }
                     XIcon(name: .expand, size: 12, color: X.muted)
                 }
                 .padding(.leading, 8).padding(.trailing, 14)
                 .frame(height: 40)
                 .background(RaisedShape(radius: 20, small: true))
             }
-            if model.practice { PracticeMark(size: 24).frame(height: 40) }
+            if model.practice && !live { PracticeMark(size: 24).frame(height: 40) }
             Spacer(minLength: 4)
             PSeg(items: [("perp", "Perp"), ("spot", "Spot")], selection: $mode, width: 52)
         }
@@ -160,13 +241,20 @@ struct PerpView: View {
         .frame(height: 50)
     }
 
-    var statsRow: some View {
-        let idx = mark * (1 + (params?.indexBps ?? 0) / 10000)
-        let f = model.feed?.funding[symbol]?.last ?? params?.funding ?? 0
-        let next = "\(params?.nextFundingMinutes ?? 0)m"
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { stat("Index", Format.price(idx)); stat("Funding 1h", Format.funding(f)); stat("Next", next) }
-            HStack(spacing: 10) { stat("Index", Format.price(idx)); stat("Funding", Format.funding(f)) }
+    @ViewBuilder var statsRow: some View {
+        let o = model.perps.oracle(symbol)
+        let idx = o ?? mark * (1 + (params?.indexBps ?? 0) / 10000)
+        let f = velocity.map { $0.fundingRate(price: Int64(((o ?? mark) * 1e6).rounded())) } ?? model.feed?.funding[symbol]?.last ?? params?.funding ?? 0
+        let next = "\(velocity.map { Int(($0.nextFunding(at: Int64(model.now.timeIntervalSince1970)) + 59) / 60) } ?? params?.nextFundingMinutes ?? 0)m"
+        Group {
+            if jupiter != nil {
+                HStack(spacing: 14) { stat("Index", Format.price(mark)); stat("Borrow 1h", Format.funding(model.perps.jupiter.borrowRate(symbol))) }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { stat("Index", Format.price(idx)); stat("Funding 1h", Format.funding(f)); stat("Next", next) }
+                    HStack(spacing: 10) { stat("Index", Format.price(idx)); stat("Funding", Format.funding(f)) }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 20)
@@ -181,24 +269,51 @@ struct PerpView: View {
     }
 
     var entry: some View {
-        let q = model.perpQuotes
-        let check = q?.check(action) ?? .unsupported
-        let fee = q?.perpFee(notional: notional, type: type) ?? 0
-        let liq = notional > 0 ? q?.perpLiquidation(symbol: symbol, side: side, notional: notional, leverage: leverage, price: entryPrice) : nil
+        let q = AppConfig.mockData ? model.perpQuotes : nil
+        let est = estimate
+        let jest = jupiterEstimate
+        let check = live ? (notional > 0 ? .ok : .empty) : q?.check(action) ?? .unsupported
+        let liveProblem: String? = {
+            guard live else { return AppConfig.mockData ? nil : "Perps unavailable" }
+            if model.perps.blocked { return "Not available in your region" }
+            if case .failure(let e) = est { return (e as? VelocityBuildError).map(PerpProblem.of) ?? "Perps unavailable" }
+            if case .failure(let e) = jest, e as? JupiterBuildError != .notEnoughUSDC { return (e as? JupiterBuildError).map(JupiterProblem.of) ?? "Perps unavailable" }
+            return nil
+        }()
+        let short = { () -> Bool in
+            if case .failure(let e) = est, e as? VelocityBuildError == .notEnoughUSDT { return true }
+            if case .failure(let e) = jest, e as? JupiterBuildError == .notEnoughUSDC { return true }
+            return false
+        }()
+        let ready = check == .ok && liveProblem == nil && !short
+        let review = { () -> VelocityReview? in if case .success(let r) = est { r } else { nil } }()
+        let jreview = { () -> JupiterReview? in if case .success(let r) = jest { r } else { nil } }()
+        let fee = jupiter != nil ? Double((jreview?.positionFee ?? 0) + (jreview?.impactFee ?? 0) + (jreview?.swapFee ?? 0)) / 1e6
+            : live ? Double((review?.exchangeFee ?? 0) + (review?.builderFee ?? 0)) / 1e6 : q?.perpFee(notional: notional, type: type) ?? 0
+        let liq = jupiter != nil ? jreview?.liquidation.map { Double($0) / 1e6 } : live ? review?.liquidation.map { Double($0) / 1e6 }
+            : notional > 0 ? q?.perpLiquidation(symbol: symbol, side: side, notional: notional, leverage: leverage, price: entryPrice) : nil
+        let quote = jupiter != nil ? "USDC" : "USDT"
         return VStack(spacing: 6) {
             PSeg(items: [(Side.long, "Long"), (Side.short, "Short")], selection: $side, height: 30, font: .x(15, .semibold), onColor: { AnyShapeStyle($0 == .long ? X.upDot : X.downDot) })
             HStack {
-                PSeg(items: [(OrderType.market, "Market"), (OrderType.limit, "Limit")], selection: $type, width: 62, height: 26)
+                PSeg(items: jupiter != nil ? [(OrderType.market, "Market")] : [(OrderType.market, "Market"), (OrderType.limit, "Limit")], selection: $type, width: 62, height: 26)
                 Spacer()
                 Button {
-                    let cash = model.perpPortfolio.cash, rate = model.catalog?.fees.perpTaker ?? 0
-                    sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage), decimals: 2)
+                    if jupiter != nil {
+                        sizeText = AmountInput.floor(model.perps.jupiter.wallet * leverage / (1 + 0.0012 * leverage) * 0.99, decimals: 2)
+                    } else if live {
+                        let cash = max(0, model.perps.free + model.perps.wallet), rate = 0.0015
+                        sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage) * 0.98, decimals: 2)
+                    } else {
+                        let cash = model.perpPortfolio.cash, rate = model.catalog?.fees.perpTaker ?? 0
+                        sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage), decimals: 2)
+                    }
                 } label: {
                     Text("Max").font(.x(13, .heavy)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
                 }
                 .buttonStyle(DepthPress(radius: 16))
             }
-            if type == .limit {
+            if orderType == .limit {
                 Button { keypad = .limit } label: {
                     HStack {
                         Text("Price").font(.x(14, .medium)).foregroundStyle(X.muted)
@@ -213,6 +328,14 @@ struct PerpView: View {
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)
+                if live {
+                    @Bindable var perps = model.perps
+                    HStack(spacing: 6) {
+                        flag("Post only", on: $perps.postOnly)
+                        flag("Reduce only", on: $perps.reduceOnly)
+                    }
+                    .transition(.opacity)
+                }
             }
             Button { keypad = .size } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -228,7 +351,7 @@ struct PerpView: View {
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Spacer()
                         HStack(spacing: 6) {
-                            CoinIcon(symbol: "USDC", size: 22)
+                            CoinIcon(symbol: live ? quote : "USDC", size: 22)
                             Text("USD").font(.x(14, .bold))
                         }
                         .padding(.horizontal, 8).frame(height: 32)
@@ -241,25 +364,40 @@ struct PerpView: View {
                 .well(14)
             }
             .buttonStyle(.plain)
-            LeverageBarP1(symbol: symbol, side: side, leverage: $leverage)
+            LeverageBarP1(symbol: symbol, side: side, leverage: $leverage, maxOverride: jupiter != nil ? maxLeverage : velocity.map(VMath.maxLeverage))
             VStack(spacing: 0) {
                 row("Liquidation", liq.map { Format.usd($0, digits: digits) } ?? "None", accent: true)
-                row("Margin", Format.usd(notional / leverage))
+                if let j = jreview {
+                    row("Margin", Format.usd(Double(j.collateralIn) / 1e6))
+                } else {
+                    row(live && (review?.deposit ?? 0) > 0 ? "From wallet" : "Margin", live && (review?.deposit ?? 0) > 0 ? Format.usd(Double(review?.deposit ?? 0) / 1e6) : Format.usd(notional / leverage))
+                }
                 row("Fee", Format.usd(fee))
+                if live { row(quote + " in wallet", Format.usd(jupiter != nil ? model.perps.jupiter.wallet : model.perps.wallet)) }
             }
             .padding(.horizontal, 2)
-            Button { model.sheet = .confirm(action) } label: {
-                Text(check == .ok ? (side == .long ? "Review long" : "Review short") : check == .empty ? "Enter a size" : CheckText.of(check))
+            Button { if short { model.openTransferIn() } else { model.sheet = .confirm(action) } } label: {
+                Text(short ? "Transfer in " + quote : ready ? (side == .long ? "Review long" : "Review short") : check == .empty ? "Enter a size" : liveProblem ?? CheckText.of(check))
                     .font(.x(16, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(check == .ok ? X.paper : X.muted)
+                    .foregroundStyle(ready || short ? X.paper : X.muted)
                     .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: 48)
-                    .background { if check != .ok { WellShape(radius: 24) } }
+                    .background { if !ready && !short { WellShape(radius: 24) } }
             }
-            .buttonStyle(DepthPress(radius: 24, ink: true, small: false, flat: check != .ok))
-            .disabled(check != .ok)
+            .buttonStyle(DepthPress(radius: 24, ink: true, small: false, flat: !ready && !short))
+            .disabled(!ready && !short)
             .padding(.top, 4)
         }
-        .animation(X.easeOut, value: type)
+        .animation(X.easeOut, value: orderType)
+    }
+
+    func flag(_ title: String, on: Binding<Bool>) -> some View {
+        Button { on.wrappedValue.toggle() } label: {
+            Text(title).font(.x(12, .bold)).foregroundStyle(on.wrappedValue ? X.paper : X.ink).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity).frame(height: 28)
+                .background(Capsule().fill(on.wrappedValue ? AnyShapeStyle(X.inkGradient) : AnyShapeStyle(X.card)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
     }
 
     func row(_ l: String, _ v: String, accent: Bool = false) -> some View {
@@ -272,6 +410,60 @@ struct PerpView: View {
     }
 
     @ViewBuilder var panelView: some View {
+        if live { livePanel } else { mockPanel }
+    }
+
+    @ViewBuilder var livePanel: some View {
+        let store = model.perps
+        VStack(alignment: .leading, spacing: 8) {
+            switch panel {
+            case "pos":
+                if store.venue == .velocity { VelocityAccountTile() }
+                if store.entries.isEmpty { emptyCard("No positions") }
+                ForEach(store.entries, id: \.0.id) { PerpPositionCard(position: $0.0, quote: $0.1) }
+            case "ord":
+                if store.orders.isEmpty && store.jupiter.requests.isEmpty { emptyCard("No open orders") }
+                ForEach(store.orders) { o in
+                    PerpOrderRow(order: o, name: store.book?.perp[o.market]?.name ?? "") { liveSheet = PerpIntentSheet(intent: .cancel(order: o.id)) }
+                }
+                ForEach(store.jupiter.requests, id: \.0) { k, r in
+                    JupiterRequestRow(request: r, symbol: JupiterMarket.of(custody: r.custody)?.rawValue ?? "") { jupiterSheet = JupiterIntentSheet(intent: .cancel(request: k, r)) }
+                }
+                if let m = velocity, !store.orders(symbol).isEmpty {
+                    Button { liveSheet = PerpIntentSheet(intent: .cancelAll(market: m.index)) } label: {
+                        Text("Cancel all " + m.name).font(.x(14, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(X.card))
+                    }
+                    .pressable(0.97)
+                }
+            default:
+                if store.history.isEmpty { emptyCard("Nothing here yet") }
+                if store.funding != 0 {
+                    HStack { Text("Funding paid and received").font(.x(14)).foregroundStyle(X.muted); Spacer(); Text(Format.signedUSD(store.funding)).font(.x(14, .medium)).foregroundStyle(store.funding >= 0 ? X.up : X.down) }
+                        .frame(height: 30).padding(.horizontal, 6)
+                }
+                ForEach(store.history) { f in
+                    HStack(spacing: 12) {
+                        CoinIcon(symbol: f.symbol, size: 28)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text((f.close ? "Close " : "Open ") + f.side.rawValue + " " + f.symbol + "-PERP").font(.x(15, .bold)).lineLimit(1)
+                            Text(Format.hoursAgo(model.now.timeIntervalSince(f.at) / 3600)).font(.x(13, .medium)).foregroundStyle(X.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(Format.quantity(f.size, digits: 4) + " " + f.symbol).font(.x(15, .medium))
+                            HStack(spacing: 4) { if let p = f.pnl { Text(Format.signedUSD(p)).foregroundStyle(p >= 0 ? X.up : X.down) }; Text(Format.price(f.price)).foregroundStyle(X.muted) }.font(.x(13, .medium))
+                        }
+                        .fixedSize()
+                    }
+                    .padding(14)
+                    .raised(18)
+                }
+            }
+        }
+        .animation(X.fade, value: panel)
+    }
+
+    @ViewBuilder var mockPanel: some View {
         let p = model.perpPortfolio
         VStack(alignment: .leading, spacing: 8) {
             switch panel {
@@ -546,12 +738,13 @@ struct LeverageBarP1: View {
     let symbol: String
     let side: Side
     @Binding var leverage: Double
+    var maxOverride: Double? = nil
     @Environment(AppModel.self) private var model
     let quads = 22
 
     var body: some View {
         let a = model.catalog?.asset(symbol), pp = model.catalog?.perps[symbol]
-        let minL = pp?.minLeverage ?? 1, maxL = a?.maxLeverage ?? 10, step = pp?.leverageStep ?? 0.1
+        let minL = pp?.minLeverage ?? 1, maxL = maxOverride ?? a?.maxLeverage ?? 10, step = pp?.leverageStep ?? 0.1
         let n = PerpMath.leverageFill(leverage, min: minL, max: maxL, units: quads * 4)
         DotBar(label: "Leverage", value: Format.leverage(leverage), fraction: Double(n) / Double(quads * 4),
                color: side == .long ? X.upDot : X.downDot, quads: quads,
@@ -616,18 +809,24 @@ struct PerpAccountTile: View {
 
 struct PerpPositionCard: View {
     let position: Position
+    var quote: PositionQuote? = nil
     @Environment(AppModel.self) private var model
+    @State private var tool: Tool?
+
+    enum Tool: String, Identifiable { case close, protect; var id: String { rawValue } }
+
+    var jupiter: JupiterPosition? { quote == nil ? nil : model.perps.jupiter.position(position.id) }
 
     var body: some View {
-        let a = model.catalog?.asset(position.symbol), mark = model.prices[position.symbol], mmr = a?.maintenance ?? 0.05
-        let pnl = PerpMath.pnl(side: position.side, size: position.size, entry: position.entry, mark: mark)
-        let liq = PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: mmr)
-        let ratio = min(1, max(0, PerpMath.marginRatio(size: position.size, mark: mark, equity: position.margin + position.funding + pnl, maintenance: mmr)))
+        let a = model.catalog?.asset(position.symbol), mark = quote?.mark ?? model.prices[position.symbol], mmr = a?.maintenance ?? 0.05
+        let pnl = quote?.pnl ?? PerpMath.pnl(side: position.side, size: position.size, entry: position.entry, mark: mark)
+        let liq = quote.map(\.liquidation) ?? PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: mmr)
+        let ratio = min(1, max(0, quote?.marginRatio ?? PerpMath.marginRatio(size: position.size, mark: mark, equity: position.margin + position.funding + pnl, maintenance: mmr)))
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: position.symbol, size: 28)
                 Text(position.symbol + "-PERP").font(.x(16, .bold)).lineLimit(1)
-                if model.practice { PracticeMark(size: 16) }
+                if model.practice && quote == nil { PracticeMark(size: 16) }
                 Spacer(minLength: 4)
                 Text((position.side == .long ? "Long " : "Short ") + Format.leverageShort((position.leverage * 10).rounded() / 10))
                     .font(.x(12, .medium)).padding(.horizontal, 8).frame(height: 22).background(X.paper, in: Capsule())
@@ -644,19 +843,78 @@ struct PerpPositionCard: View {
                 GridRow { kv("Size", Format.quantity(position.size, digits: a?.quantityDigits ?? 4) + " " + position.symbol); kv("Entry", Format.price(position.entry)); kv("Mark", Format.price(mark)) }
                 GridRow { kv("Liquidation", liq.map(Format.price) ?? "None", accent: true); kv("Margin", Format.usd(position.margin)); kv("Ratio", "\(Int((ratio * 100).rounded()))%") }
             }
+            if let jp = jupiter {
+                let triggers = model.perps.jupiter.triggers(jp)
+                if !triggers.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(triggers, id: \.0) { _, r in
+                            let tp = r.triggerAbove == (jp.side == .long)
+                            Text((tp ? "TP " : "SL ") + Format.price(Double(r.triggerPrice ?? 0) / 1e6)).font(.x(13, .semibold)).foregroundStyle(tp ? X.up : X.down).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 22).padding(.top, 8)
+                }
+            } else if quote != nil, let m = model.perps.market(position.symbol) {
+                let triggers = model.perps.orders.filter { $0.market == m.index && ($0.kind == .triggerMarket || $0.kind == .triggerLimit) }
+                if !triggers.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(triggers) { o in
+                            Text((o.takesProfit ? "TP " : "SL ") + Format.price(Double(o.triggerPrice) / 1e6)).font(.x(13, .semibold)).foregroundStyle(o.takesProfit ? X.up : X.down).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 22).padding(.top, 8)
+                }
+            }
             HStack(spacing: 8) {
-                HStack(spacing: 2) { ForEach(0..<12, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < ratio * 12 ? X.ink : X.off).frame(width: 6, height: 6) } }
-                Spacer()
-                Button { model.sheet = .confirm(.closePosition(id: position.id)) } label: {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) { ForEach(0..<12, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < ratio * 12 ? X.ink : X.off).frame(width: 6, height: 6) } }
+                    Color.clear.frame(width: 0, height: 6)
+                }
+                Spacer(minLength: 0)
+                if quote != nil, jupiter == nil {
+                    Button { model.sheet = .margin(position.id) } label: {
+                        Text("Add").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    }
+                    .buttonStyle(DepthPress(radius: 18))
+                    .fixedSize()
+                }
+                if quote != nil {
+                    Button { tool = .protect } label: {
+                        Text("TP/SL").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    }
+                    .buttonStyle(DepthPress(radius: 18))
+                    .fixedSize()
+                }
+                Button { if quote != nil { tool = .close } else { model.sheet = .confirm(.closePosition(id: position.id)) } } label: {
                     Text("Close").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
                 }
                 .buttonStyle(DepthPress(radius: 18))
+                .fixedSize()
             }
             .frame(height: 36)
             .padding(.top, 10)
         }
         .padding(16)
         .raised(X.r1)
+        .sheet(item: $tool) { t in
+            Group {
+                if let jp = jupiter {
+                    switch t {
+                    case .close: JupiterCloseSheet(position: position, held: jp).presentationDetents([.large])
+                    case .protect: JupiterProtectSheet(position: position, held: jp)
+                    }
+                } else if let m = model.perps.market(position.symbol) {
+                    switch t {
+                    case .close: PerpCloseSheet(position: position, market: m.index, step: Double(m.stepSize) / 1e9).presentationDetents([.large])
+                    case .protect: PerpProtectSheet(position: position, market: m.index)
+                    }
+                }
+            }
+            .presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
+            .environment(model)
+        }
     }
 
     func kv(_ l: String, _ v: String, accent: Bool = false) -> some View {

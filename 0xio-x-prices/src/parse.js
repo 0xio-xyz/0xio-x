@@ -65,6 +65,9 @@ export function dominance(raw) {
   return { value_pct: v, updated_at: iso(at) };
 }
 
+// Upstream has reported a single asset's open interest at tens of trillions; no real market is near this.
+const MAX_VENUE_OI = 5e11, MAX_ASSET_OI = 1e12;
+
 export function perps(raw, coins, now, maxAgeS = 3600) {
   if (!Array.isArray(raw)) throw new BadData('derivatives');
   const out = {};
@@ -75,7 +78,7 @@ export function perps(raw, coins, now, maxAgeS = 3600) {
     for (const t of raw) {
       if (t?.coin_id !== coins[s] || t?.contract_type !== 'perpetual') continue;
       const f = num(t.funding_rate), o = num(t.open_interest), at = num(t.last_traded_at);
-      if (f === null || o === null || o <= 0 || at === null || now / 1000 - at > maxAgeS || Math.abs(f) > 5) continue;
+      if (f === null || o === null || o <= 0 || o > MAX_VENUE_OI || at === null || now / 1000 - at > maxAgeS || Math.abs(f) > 5) continue;
       oi += o;
       weighted += f * o;
       venues += 1;
@@ -218,7 +221,7 @@ export function underlyings(raw, coins) {
   for (const [s, id] of Object.entries(coins)) {
     const r = raw.find((x) => x?.id === id && x?.underlying_type === 'coin');
     const f = num(r?.funding_rate), oi = num(r?.open_interest), px = num(r?.current_price);
-    if (f === null || Math.abs(f) > 5 || oi === null || oi <= 0) continue;
+    if (f === null || Math.abs(f) > 5 || oi === null || oi <= 0 || oi > MAX_ASSET_OI) continue;
     out[s] = {
       funding_rate_pct: f,
       open_interest_usd: oi,

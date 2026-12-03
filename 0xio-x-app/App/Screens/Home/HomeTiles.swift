@@ -23,7 +23,7 @@ enum TileValues {
                              fraction: (r?.odds ?? 0) * 2, lit: red ? X.down : X.ink, ready: r != nil)
         case .flow:
             let t = g.flow?.total(st.flowScope, st.flowWindow)
-            return TileValue(label: "Net buy " + st.flowWindow.label, value: t.map(FlowMath.short) ?? " ", fraction: t.map { abs($0) / 200_000 } ?? 0, ready: t != nil)
+            return TileValue(label: "Net flow " + st.flowWindow.label, value: t.map(FlowMath.short) ?? " ", fraction: t.map { abs($0) / 200_000 } ?? 0, ready: t != nil)
         case .crowding:
             let k = st.crowdAssets.last ?? "SOL", c = g.crowding?.assets[k]
             return TileValue(label: "Leverage " + k, value: c.map { String($0.score) } ?? " ", fraction: Double(c?.score ?? 0) / 100, ready: c != nil)
@@ -41,12 +41,12 @@ enum TileValues {
             return TileValue(label: t.name, value: model.catalog == nil ? " " : "\(b.up) up \(b.down) down", fraction: Double(b.up) / Double(n), ready: model.catalog != nil)
         case .funding:
             let f = m.perps?.value.funding["BTC"]
-            return TileValue(label: t.name + " BTC", value: f.map { String(format: "%.4f%%", $0 * 100) } ?? " ", fraction: abs(f ?? 0) * 100 / 0.03, ready: f != nil)
+            return TileValue(label: t.name + " BTC", value: f.map { Format.funding($0) } ?? " ", fraction: abs(f ?? 0) * 100 / 0.03, ready: f != nil)
         case .openInterest:
             let p = m.perps?.value
             return TileValue(label: t.name, value: p.map { short($0.openInterest) } ?? " ", fraction: p?.openInterestChange.map { 0.5 + $0 * 5 } ?? 0.5, ready: p != nil)
         case .risk:
-            let r = model.catalog.map { RiskScore.of(model.portfolio, prices: model.prices, catalog: $0, lend: model.lendMarkets) }
+            let r = model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health) }
             return TileValue(label: t.name, value: r.map { String($0.score) } ?? " ", color: X.accent, fraction: Double(r?.score ?? 0) / 100, lit: X.accent, ready: r != nil)
         }
     }

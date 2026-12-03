@@ -173,7 +173,7 @@ public enum AlertEvent: Equatable, Sendable, Codable {
             if p { return "" }
             return amounts ? Format.usd(a) + " " + s : s
         case let .price(s, px, c, _):
-            let ch = (c < 0 ? "" : "+") + String(format: "%.2f%%", c * 100)
+            let ch = Format.percent(c)
             return amounts ? Format.usd(px) + " " + ch : s + " " + ch
         case let .flowSpike(_, m, h):
             return FlowMath.short(m) + " in 15 min (" + FlowMath.short(h) + " in the hour)"
@@ -244,9 +244,15 @@ public struct LiveRisk: Codable, Hashable, Sendable {
                         distance: PerpMath.distance(side: p.side, mark: mark, liquidation: l))
     }
 
-    public static func nearest(_ p: Portfolio, prices: Prices, catalog c: Catalog) -> (Position, LiveRisk)? {
-        p.positions.compactMap { x in of(x, mark: prices[x.symbol], maintenance: c.asset(x.symbol)?.maintenance ?? 0.05).map { (x, $0) } }
-            .min { $0.1.distance < $1.1.distance }
+    public static func nearest(_ p: Portfolio, prices: Prices, catalog c: Catalog, live: [String: PositionQuote] = [:]) -> (Position, LiveRisk)? {
+        p.positions.compactMap { x in
+            if let q = live[x.id] {
+                return q.liquidation.map { (x, LiveRisk(title: title(symbol: x.symbol, side: x.side, leverage: x.leverage), mark: q.mark, liquidation: $0, entry: x.entry,
+                                                        distance: PerpMath.distance(side: x.side, mark: q.mark, liquidation: $0))) }
+            }
+            return of(x, mark: prices[x.symbol], maintenance: c.asset(x.symbol)?.maintenance ?? 0.05).map { (x, $0) }
+        }
+        .min { $0.1.distance < $1.1.distance }
     }
 
     public func changed(from o: LiveRisk) -> Bool {

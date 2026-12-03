@@ -99,17 +99,24 @@ struct SheetHost: View {
         switch route {
         case .chooser(let s): ChooserSheet(symbol: s)
         case .spot(let s, let side): SpotForm(symbol: s, initial: side) { review = $0 }
-        case .lend(let k, let s): LendSheet(side: k, symbol: s) { review = $0 }
-        case .deposit(let s, let c): LendSheet(side: .deposit, symbol: s, collateral: c) { review = $0 }
-        case .collateralPick(let s): CollateralPick(symbol: s)
+        case .lend(let k, let s): LendSheet(side: k, key: s)
+        case .deposit(let s, _): LendSheet(side: .deposit, key: s)
+        case .collateralPick(let s): CollateralPick(key: s)
         case .cash: if AppConfig.onRampLive { CashForm { review = $0 } } else { AddCashTiles() }
         case .cashSoon: CashSoon(title: "Cash")
         case .cashOut: if AppConfig.onRampLive { CashOutForm { review = $0 } } else { CashSoon(title: "Cash out") }
-        case .shield(let k, let s): ShieldForm(initialKind: k, initialSymbol: s) { review = $0 }
-        case .confirm(let a): SignFlow(action: a, showBack: false, back: {}, close: { model.sheet = nil })
+        case .shield(let k, let s) where AppConfig.privacyEnabled: ShieldForm(initialKind: k, initialSymbol: s) { review = $0 }
+        case .shield: Color.clear
+        case .confirm(let a):
+            if model.perps.venue == .jupiter, let i = model.perps.jupiter.intent(for: a) { JupiterReviewSheet(intent: i) }
+            else if let i = model.perps.intent(for: a) { PerpReviewSheet(intent: i) }
+            else if a.isPerp, !AppConfig.mockData { PerpUnavailableSheet() } else { SignFlow(action: a, showBack: false, back: {}, close: { model.sheet = nil }) }
         case .margin(let id): MarginSheet(positionID: id) { model.sheet = .confirm($0) }
-        case .predict(let m, let o): PredictBuySheet(market: m, initial: o)
-        case .predictClaim(let m): PredictClaimSheet(market: m)
+        case .predict(let m, let o): PredictTradeSheet(market: m, action: .buy, initial: o)
+        case .predictTrade(let m, let a, let o): PredictTradeSheet(market: m, action: a, initial: o)
+        case .predictClaim(let m): PredictSettleSheet(market: m, action: .claim)
+        case .predictRedeem(let m): PredictSettleSheet(market: m, action: .redeem)
+        case .predictList(let k): PredictListSheet(kind: k)
         }
     }
 }

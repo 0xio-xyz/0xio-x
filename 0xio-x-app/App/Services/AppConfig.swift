@@ -2,6 +2,8 @@ import Foundation
 import XKit
 
 enum AppConfig {
+    static let privacyEnabled = false
+
     static func value(_ key: String) -> String {
         let v = (Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "").trimmingCharacters(in: .whitespaces)
         return v.hasPrefix("$(") ? "" : v
@@ -55,12 +57,17 @@ enum AppConfig {
         return predict.map { PredictLiveSource(endpoint: $0, store: PredictConfigStore(suite: "")) }
     }
 
+    static func lendSource() -> (any KaminoChainSource)? {
+        predict.map { KaminoLiveSource(endpoint: $0, store: KaminoConfigStore(suite: "")) }
+    }
+
     static var prices: PricesClient? { PricesClient(value("XPricesURL")) }
 
     static var signals: any SignalsSource {
         let live = prices.map(SignalsClient.init)
         #if DEBUG
-        return FallbackSignals(primary: live, fallback: SignalSamples.source)
+        if mockData { return FallbackSignals(primary: live, fallback: SignalSamples.source) }
+        return FallbackSignals(primary: nil, fallback: live ?? UnavailableSignals())
         #else
         return FallbackSignals(primary: nil, fallback: live ?? UnavailableSignals())
         #endif
@@ -97,6 +104,14 @@ enum AppConfig {
             #endif
         }
         return InvitesClient(value("XInvitesURL"))
+    }
+
+    static var mockData: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("-XMockData")
+        #else
+        false
+        #endif
     }
 
     static func makeAuth() -> any AuthService {

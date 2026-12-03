@@ -390,7 +390,7 @@ struct FlowWidgetView: View {
         let mx = max(1, list.map { abs($0.net[window]) }.max() ?? 1)
         let total = board?.total(scope, window) ?? 0
         VStack(alignment: .leading, spacing: 4) {
-            WidgetHead(label: "Net buy " + window.label + (scope == .stocks ? " on stocks" : " on Solana"), credit: credit)
+            WidgetHead(label: "Net flow " + window.label + (scope == .stocks ? " on stocks" : " on Solana"), credit: credit)
             if hero {
                 Text(board == nil ? " " : FlowMath.short(total)).font(.system(size: 30, weight: .bold)).monospacedDigit().lineLimit(1)
                     .contentTransition(.numericText()).padding(.top, 6)

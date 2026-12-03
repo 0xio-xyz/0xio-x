@@ -32,10 +32,12 @@ struct MockPredictChain: PredictChainSource {
         PredictConfig(network: network, program: PredictProgram.id.base58, feeWallet: Self.feeWallet.base58, feeBps: 50)
     }
 
-    func page(_ network: String, wallet: String?, cursor: String?) async throws -> PredictPage {
-        if ProcessInfo.processInfo.arguments.contains("-XPredictEmpty") { return PredictPage(markets: [], held: [], next: nil) }
-        return PredictPage(markets: Self.open, held: [Self.resolved], next: nil)
+    func page(_ network: String, wallet: String?, cursor: String?, status: PredictStatusFilter) async throws -> PredictPage {
+        if ProcessInfo.processInfo.arguments.contains("-XPredictEmpty") { return PredictPage(markets: [], held: [], next: nil, status: status) }
+        return PredictPage(markets: Self.open + [Self.resolved], held: [], next: nil, status: status)
     }
+
+    func programMarkets(_ network: String) async throws -> [ChainMarket] { (Self.open + [Self.resolved]).map(\.market) }
 
     func market(_ network: String, _ address: PublicKey) async throws -> ChainMarket {
         guard let m = (Self.open + [Self.resolved]).first(where: { $0.market.address == address }) else { throw SolanaRPCError.badResponse }
@@ -46,6 +48,7 @@ struct MockPredictChain: PredictChainSource {
         let me = PublicKey(base58: MockMarketProvider.address)
         return keys.map { k in
             guard let me else { return nil }
+            if k == .rentSysvar { return withUnsafeBytes(of: UInt64(3480).littleEndian, Array.init) + withUnsafeBytes(of: Double(2).bitPattern.littleEndian, Array.init) + [50] }
             if k == PublicKey.associatedTokenAddress(owner: me, mint: Self.usdc) { return TokenAccount.data(mint: Self.usdc, owner: me, amount: 212_400_000) }
             if k == PublicKey.associatedTokenAddress(owner: me, mint: Self.resolved.market.yesMint) { return TokenAccount.data(mint: Self.resolved.market.yesMint, owner: me, amount: 50_000_000) }
             if k == PublicKey.associatedTokenAddress(owner: me, mint: Self.open[1].market.noMint) { return TokenAccount.data(mint: Self.open[1].market.noMint, owner: me, amount: 120_000_000) }

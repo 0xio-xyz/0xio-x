@@ -15,6 +15,7 @@ struct MainView: View {
                 ProfileView().opacity(model.tab == .profile ? 1 : 0).allowsHitTesting(model.tab == .profile)
             }
             .animation(X.fade, value: model.tab)
+            .overlay(alignment: .top) { StatusBacking() }
             .allowsHitTesting(model.pushes.isEmpty)
             .accessibilityHidden(!model.pushes.isEmpty)
 
@@ -27,6 +28,8 @@ struct MainView: View {
                     case .lendMarket(let s): LendMarketView(symbol: s)
                     case .predictMarket(let id): PredictMarketView(id: id)
                     case .predictResult: PredictResultView()
+                    case .predictSearch: PredictSearchView()
+                    case .lendResult: LendResultView()
                     case .transferIn: TransferInView()
                     }
                 }
@@ -84,7 +87,7 @@ extension SheetRoute {
     var isPick: Bool { if case .collateralPick = self { true } else { false } }
     var isCashSoon: Bool { self == .cashSoon || (!AppConfig.onRampLive && self == .cashOut) }
     var isCashTiles: Bool { !AppConfig.onRampLive && self == .cash }
-    var isPredict: Bool { switch self { case .predict, .predictClaim: true; default: false } }
+    var isPredict: Bool { switch self { case .predict, .predictClaim, .predictTrade, .predictRedeem, .predictList: true; default: false } }
 }
 
 struct TabBar: View {

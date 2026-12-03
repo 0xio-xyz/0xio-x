@@ -45,10 +45,13 @@ Every request is checked before anything goes upstream. A method outside the all
 | `/mainnet` | `POST` | JSON-RPC 2.0 answer from the mainnet provider |
 | `/devnet` | `POST` | JSON-RPC 2.0 answer from the devnet provider |
 | `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict; `503` when a value is missing or invalid |
-| `/v1/markets?network=mainnet` | `GET` | open Predict markets soonest first, `limit` (20, at most 50) and `cursor` to page; with `wallet`, `held` lists closed markets where it holds YES or NO; program list cached 15 s |
+| `/v1/perp/book?network=mainnet&market=SOL-PERP` | `GET` | Velocity order book from the public DLOB server (`/l2`, 20 levels, AMM included), trimmed to `{"network","market","bids","asks","oracle","slot","ts"}`, cached 1 s; `503` on a network without `DLOB_URL` |
+| `/v1/perp/config?network=devnet` | `GET` | `{"network","program","builder","builder_fee_tenth_bps","blocked"}` for Velocity perps; `blocked` is true for a country in `PERP_BLOCKED_COUNTRIES` or no country; `503` when the network has no perp program or a value is invalid; `private, max-age=300` |
+| `/v1/lend?network=devnet` | `GET` | `{"network","program","referrer","markets":[{"address","reserves"}],"blocked"}` for Kamino Lend; reserves found by getProgramAccounts (Reserve size, market at offset 32, keys only), at most 64 a market, kept 5 min per isolate; `blocked` is true for a country in `LEND_BLOCKED_COUNTRIES` or no country; `503` without a program, a referrer or markets; `no-store` |
+| `/v1/markets?network=mainnet` | `GET` | Predict markets, `status` `open` (default, liquid and not ended), `awaiting` (ended, not resolved), `resolved` or `all`; `sort` `ending` (default, end time soonest first) or `new` (start time newest first); `limit` (20, at most 50) and `cursor` to page; each market carries `start_ts`, `yes_mint`, `no_mint`, `initial_price_bps`, `pool` and the `yes_supply` and `no_supply` of its mints; with `wallet`, `held` lists markets outside the filter where it holds YES or NO; program list cached 15 s |
 | `/health` | `GET` | `{"status":"ok","networks":[...]}`, only networks with a configured provider |
 
-Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. A network without its secret answers `503`.
+Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. Pages served from `http://localhost` or `http://127.0.0.1` (the owner setup page) get CORS headers for their own origin; any other origin gets none. A network without its secret answers `503`.
 
 ### Requests
 
@@ -57,10 +60,13 @@ Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. A network withou
 | Content type | `application/json` | `415` |
 | Body | 64 KB | `413`, before parsing |
 | Batch | 10 calls | `400` with JSON-RPC `-32600` |
-| Methods | `getAccountInfo`, `getMultipleAccounts`, `getProgramAccounts`, `getTokenAccountsByOwner`, `getBalance`, `getLatestBlockhash`, `simulateTransaction`, `sendTransaction`, `getSignatureStatuses` | JSON-RPC `-32601` `method not allowed` |
+| Methods | `getAccountInfo`, `getMultipleAccounts`, `getProgramAccounts`, `getTokenAccountsByOwner`, `getBalance`, `getLatestBlockhash`, `simulateTransaction`, `sendTransaction`, `getSignatureStatuses`, `getRecentPrioritizationFees`, `getSignaturesForAddress`, `getTransaction` | JSON-RPC `-32601` `method not allowed` |
 | `getMultipleAccounts` | 100 keys | JSON-RPC `-32602` |
 | `getSignatureStatuses` | 256 signatures | JSON-RPC `-32602` |
-| `getProgramAccounts` | programs in `GPA_PROGRAMS` | JSON-RPC `-32602` |
+| `getRecentPrioritizationFees` | 128 accounts | JSON-RPC `-32602` |
+| `getSignaturesForAddress` | one address, `limit` 1 to 50 required | JSON-RPC `-32602` |
+| `getTransaction` | one signature | JSON-RPC `-32602` |
+| `getProgramAccounts` | programs in `GPA_PROGRAMS`; a program in `GPA_OWNER_PROGRAMS` (`program:offset`, Jupiter Perps at 8) only with `base64`, one owner `memcmp` at that offset and at most one `dataSize` | JSON-RPC `-32602` |
 | `sendTransaction`, `simulateTransaction` | base58 or base64 (per `encoding`), at most 1232 bytes decoded | JSON-RPC `-32602` |
 | Per IP | 120 calls a minute (each batch call counts) | `429` with `Retry-After` |
 | `sendTransaction` per IP | 10 a minute | `429` with `Retry-After` |
@@ -87,6 +93,14 @@ Per IP (`cf-connecting-ip`): a counter per isolate plus the Workers rate limit b
 | `PREDICT_PROGRAM` | var | the pm-AMM program id | served by `/v1/config`; a `_MAINNET` or `_DEVNET` suffix overrides one network |
 | `FEE_WALLET` | var | our fee wallet | owner of the USDC account that receives the app fee; same suffix rule |
 | `FEE_BPS` | var | `50` | app fee in basis points, 0 to 100; same suffix rule |
+| `PERP_PROGRAM` | var | the Velocity program id, set per network (`_DEVNET`, `_MAINNET`) | served by `/v1/perp/config`; perps stay off on a network without it; same suffix rule |
+| `BUILDER_WALLET` | var | `FEE_WALLET` | Velocity builder code wallet; same suffix rule |
+| `BUILDER_FEE_TENTH_BPS` | var | `50` | builder fee in tenths of a basis point, 0 to 1000 (1%); same suffix rule |
+| `DLOB_URL` | var | mainnet: `https://dlob.velocity.exchange` | Velocity DLOB server for `/v1/perp/book`; set per network |
+| `PERP_BLOCKED_COUNTRIES` | var | Velocity restricted list | ISO country codes refused perps, comma separated; empty means `US`; same suffix rule |
+| `LEND_PROGRAM` | var | the Kamino Lend program id | served by `/v1/lend`; same suffix rule |
+| `LEND_MARKETS` | var | devnet: our test market; mainnet: Kamino main market | Kamino LendingMarket addresses, comma separated, at most 8; Lend stays off on a network without them; same suffix rule |
+| `LEND_BLOCKED_COUNTRIES` | var | `US,CU,IR,KP,SY,RU,BY` | ISO country codes refused new deposits and borrows, comma separated; empty means `US`; same suffix rule |
 | `RATE_LIMIT_PER_MINUTE` | var | `120` | per IP calls a minute in each isolate |
 | `SEND_PER_MINUTE` | var | `10` | per IP sendTransaction calls a minute in each isolate |
 | `IP_LIMIT` | rate limit binding | 120 per 60 s | per IP limit across isolates |
@@ -101,3 +115,7 @@ Locally the provider URLs go in `.dev.vars`; in production they are Cloudflare s
 ```
 
 Never commit `.dev.vars` and never print a provider URL. `/health` reports which networks are configured, never the URL.
+
+## Backup node
+
+With `RPC_URL_MAINNET_2` set, history and program scans (`getProgramAccounts`, `getSignaturesForAddress`, `getTransaction`) go to the backup node first and everything else to the primary. A node that times out or answers 429 or 5xx is skipped for 30 s and the call goes to the other one; a JSON-RPC error is passed through, not retried.

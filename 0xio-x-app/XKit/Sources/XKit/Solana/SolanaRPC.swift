@@ -70,3 +70,25 @@ public struct SolanaRPC: Sendable {
 
     public static func sol(_ lamports: UInt64) -> Double { Double(lamports) / 1_000_000_000 }
 }
+
+public extension PublicKey {
+    static let rentSysvar = known("SysvarRent111111111111111111111111111111111")
+}
+
+public struct SolanaRent: Sendable, Equatable {
+    public let lamportsPerByteYear: UInt64
+    public let threshold: Double
+
+    public init(lamportsPerByteYear: UInt64, threshold: Double) { self.lamportsPerByteYear = lamportsPerByteYear; self.threshold = threshold }
+
+    public init?(_ d: [UInt8]?) {
+        guard let d, d.count >= 16 else { return nil }
+        let t = Double(bitPattern: Bytes.readU64(d, 8))
+        guard Bytes.readU64(d, 0) > 0, t.isFinite, t > 0, t <= 10 else { return nil }
+        self.init(lamportsPerByteYear: Bytes.readU64(d, 0), threshold: t)
+    }
+
+    public var tokenAccount: UInt64 { exempt(165) }
+
+    public func exempt(_ size: Int) -> UInt64 { UInt64((Double(128 + size) * Double(lamportsPerByteYear) * threshold).rounded(.down)) }
+}

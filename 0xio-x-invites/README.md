@@ -31,7 +31,7 @@ User routes take `Authorization: Bearer <Privy access token>` and JSON bodies. E
 | `POST /v1/redeem` | `{"code", "address"}` | as check; `address` is the user's Solana wallet (base58, 32 to 44 characters), else `400 invalid_address`, or `403 wrong_address` when the token lists the user's wallets and it is not one of them. Idempotent for a user who already joined |
 | `GET /v1/me` | | `joined`, `invited_by`, `address` and `codes` (each `code`, `state` `available`, `used`, `expired` or `revoked`, and `used_by`) |
 | `POST /v1/profile` | | `410 gone`; names and pictures are no longer stored |
-| `POST /admin/root-codes` | `{"count", "note", "expires_days"}` | team codes, admin token |
+| `POST /admin/root-codes` | `{"count", "note", "expires_days", "multi"}` | team codes, admin token |
 | `POST /admin/revoke` | `{"code"}` | `ok`, `invalid`, `revoked` or `used`, admin token |
 | `GET /admin/stats` | | user and code counts, admin token |
 | `GET /health` | | `ok` |

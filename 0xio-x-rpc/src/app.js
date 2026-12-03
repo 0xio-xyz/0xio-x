@@ -1,18 +1,31 @@
 import { makeLimiter } from './ratelimit.js';
-import { MARKET_SIZE, b58encode, compact, decodeMarket, fromBase64, page, tokenAmount } from './markets.js';
+import { MARKET_SIZE, SORTS, STATUSES, b58encode, compact, decodeMarket, fromBase64, mintSupply, ordered, page, statusOf, tokenAmount } from './markets.js';
 
 export const NETWORKS = { mainnet: 'RPC_URL_MAINNET', devnet: 'RPC_URL_DEVNET' };
+export const BACKUPS = { mainnet: 'RPC_URL_MAINNET_2' };
+const BULK = new Set(['getProgramAccounts', 'getSignaturesForAddress', 'getTransaction']);
+const COOLDOWN_MS = 30 * 1000;
 const MAX_BODY = 64 * 1024;
 const MAX_BATCH = 10;
 const MAX_TX_BYTES = 1232;
 const MAX_KEYS = 100;
 const MAX_SIGNATURES = 256;
+const MAX_FEE_KEYS = 128;
+const MAX_HISTORY = 50;
+const BOOK_TTL_MS = 1000;
+const BOOK_DEPTH = 20;
 const GPA_TTL_MS = 15 * 1000;
 const GPA_ENTRIES = 500;
 const TIMEOUT_MS = 8000;
-const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBjqS5GxivxQ3uZ';
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const RESERVE_SIZE = 8624;
+const MAX_LEND_MARKETS = 8;
+const MAX_RESERVES = 64;
+const LEND_TTL_MS = 5 * 60 * 1000;
 const PAGE = 20;
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 const MAX_PAGE = 50;
+const MAX_ACCOUNTS = 100;
 const METHODS = new Set([
   'getAccountInfo',
   'getMultipleAccounts',
@@ -23,6 +36,9 @@ const METHODS = new Set([
   'simulateTransaction',
   'sendTransaction',
   'getSignatureStatuses',
+  'getRecentPrioritizationFees',
+  'getSignaturesForAddress',
+  'getTransaction',
 ]);
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const B58_INDEX = Object.fromEntries([...B58].map((c, i) => [c, i]));
@@ -98,9 +114,49 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   const limiter = makeLimiter({ binding: env?.IP_LIMIT, perMinute: Number(env?.RATE_LIMIT_PER_MINUTE) || 120, now });
   const sendLimiter = makeLimiter({ binding: null, perMinute: Number(env?.SEND_PER_MINUTE) || 10, now });
   const programs = new Set(String(env?.GPA_PROGRAMS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+  const ownerPrograms = new Map(
+    String(env?.GPA_OWNER_PROGRAMS ?? '')
+      .split(',')
+      .map((s) => s.trim().split(':'))
+      .filter(([p, o]) => base58Length(p ?? '') === 32 && /^\d{1,4}$/.test(o ?? ''))
+      .map(([p, o]) => [p, Number(o)]),
+  );
   const gpa = new Map();
+  const lendCache = new Map();
 
-  const upstreamUrl = (net) => (typeof env?.[NETWORKS[net]] === 'string' && env[NETWORKS[net]].length > 0 ? env[NETWORKS[net]] : null);
+  const urlOf = (name) => (typeof env?.[name] === 'string' && env[name].length > 0 ? env[name] : null);
+  const upstreamUrl = (net) => urlOf(NETWORKS[net]) ?? urlOf(BACKUPS[net]);
+  const down = new Map();
+
+  function routes(net, methods) {
+    const main = { name: 'primary', url: urlOf(NETWORKS[net]) };
+    const alt = { name: 'backup', url: urlOf(BACKUPS[net]) };
+    const all = (methods.length > 0 && methods.every((m) => BULK.has(m)) ? [alt, main] : [main, alt]).filter((r) => r.url);
+    const live = all.filter((r) => !((down.get(r.url) ?? 0) > now()));
+    return [...live, ...all.filter((r) => !live.includes(r))];
+  }
+
+  async function post(net, methods, body) {
+    let last = null;
+    for (const r of routes(net, methods)) {
+      try {
+        const res = await fetchImpl(r.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (res.status !== 429 && res.status < 500) return res;
+        down.set(r.url, now() + COOLDOWN_MS);
+        console.warn(`upstream ${net} ${r.name} ${res.status}`);
+        last = res;
+      } catch (e) {
+        down.set(r.url, now() + COOLDOWN_MS);
+        console.warn(`upstream ${net} ${r.name} ${e?.name ?? 'error'}`);
+      }
+    }
+    return last;
+  }
 
   function gpaGet(key) {
     const e = gpa.get(key);
@@ -120,6 +176,20 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     gpa.set(key, { at: now(), value });
   }
 
+  function ownerScoped(params) {
+    const offset = ownerPrograms.get(params[0]);
+    const opts = params[1];
+    if (offset === undefined || !opts || typeof opts !== 'object' || opts.encoding !== 'base64') return false;
+    if (Object.keys(opts).some((k) => !['encoding', 'commitment', 'filters', 'dataSlice'].includes(k))) return false;
+    const filters = opts.filters;
+    if (!Array.isArray(filters) || filters.length < 1 || filters.length > 2) return false;
+    const owner = filters.filter(
+      (f) => f?.memcmp?.offset === offset && Object.keys(f).length === 1 && base58Length(String(f.memcmp.bytes ?? '')) === 32 && Object.keys(f.memcmp).every((k) => k === 'offset' || k === 'bytes'),
+    );
+    const sized = filters.filter((f) => Number.isInteger(f?.dataSize) && Object.keys(f).length === 1);
+    return owner.length === 1 && owner.length + sized.length === filters.length;
+  }
+
   function check(item) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: rpcError(null, -32600, 'invalid request') };
     const id = typeof item.id === 'string' || typeof item.id === 'number' ? item.id : null;
@@ -130,7 +200,10 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     if (!METHODS.has(method)) return { error: rpcError(id, -32601, 'method not allowed') };
     if (method === 'getMultipleAccounts' && (!Array.isArray(params[0]) || params[0].length > MAX_KEYS)) return { error: rpcError(id, -32602, `at most ${MAX_KEYS} keys`) };
     if (method === 'getSignatureStatuses' && (!Array.isArray(params[0]) || params[0].length > MAX_SIGNATURES)) return { error: rpcError(id, -32602, `at most ${MAX_SIGNATURES} signatures`) };
-    if (method === 'getProgramAccounts' && !programs.has(params[0])) return { error: rpcError(id, -32602, 'program not allowed') };
+    if (method === 'getSignaturesForAddress' && (base58Length(params[0] ?? '') !== 32 || !(Number.isInteger(params[1]?.limit) && params[1].limit >= 1 && params[1].limit <= MAX_HISTORY))) return { error: rpcError(id, -32602, `address and limit 1 to ${MAX_HISTORY}`) };
+    if (method === 'getTransaction' && (typeof params[0] !== 'string' || base58Length(params[0]) !== 64)) return { error: rpcError(id, -32602, 'invalid signature') };
+    if (method === 'getRecentPrioritizationFees' && params[0] !== undefined && (!Array.isArray(params[0]) || params[0].length > MAX_FEE_KEYS)) return { error: rpcError(id, -32602, `at most ${MAX_FEE_KEYS} accounts`) };
+    if (method === 'getProgramAccounts' && !programs.has(params[0]) && !ownerScoped(params)) return { error: rpcError(id, -32602, 'program not allowed') };
     if (method === 'sendTransaction' || method === 'simulateTransaction') {
       const problem = txProblem(params);
       if (problem) return { error: rpcError(id, -32602, problem) };
@@ -141,17 +214,10 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   async function forward(net, items) {
     const body = items.map((it, i) => ({ jsonrpc: '2.0', id: i, method: it.method, params: it.params }));
     const label = [...new Set(items.map((it) => it.method))].join(',');
-    let res;
     let data;
-    try {
-      res = await fetchImpl(upstreamUrl(net), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(body.length === 1 ? body[0] : body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (e) {
-      console.warn(`upstream ${net} ${e?.name ?? 'error'} ${items.length} ${label}`);
+    const res = await post(net, items.map((it) => it.method), JSON.stringify(body.length === 1 ? body[0] : body));
+    if (!res) {
+      console.warn(`upstream ${net} unreachable ${items.length} ${label}`);
       return null;
     }
     try {
@@ -251,12 +317,8 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
 
   async function upstream(net, method, params) {
     try {
-      const res = await fetchImpl(upstreamUrl(net), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const res = await post(net, [method], JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));
+      if (!res) return null;
       const data = await res.json();
       return data && typeof data === 'object' && 'result' in data ? data.result : null;
     } catch (e) {
@@ -288,14 +350,18 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     const q = url.searchParams;
     const cursor = q.get('cursor');
     const wallet = q.get('wallet');
+    const status = q.get('status') ?? 'open';
+    const sort = q.get('sort') ?? 'ending';
     if (cursor !== null && !/^\d{1,12}\.[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cursor)) return json({ error: 'bad cursor' }, 400);
     if (wallet !== null && base58Length(wallet) !== 32) return json({ error: 'bad wallet' }, 400);
+    if (!STATUSES.includes(status)) return json({ error: 'bad status' }, 400);
+    if (!SORTS.includes(sort)) return json({ error: 'bad sort' }, 400);
     const limit = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(q.get('limit') ?? '', 10) || PAGE));
     const all = await allMarkets(net, program);
     if (!all) return json({ error: 'upstream' }, 502);
     const t = Math.floor(now() / 1000);
-    const open = all.filter((m) => !m.resolved && m.l_zero > 0 && m.end_ts > t).sort((a, b) => a.end_ts - b.end_ts || (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
-    const { items, next } = page(open, cursor, limit);
+    const open = ordered(all.filter((m) => { const s = statusOf(m, t); return s !== null && (status === 'all' || s === status); }), sort);
+    const { items, next } = page(open, cursor, limit, sort);
     let held = [];
     if (wallet && !cursor) {
       const r = await upstream(net, 'getTokenAccountsByOwner', [wallet, { programId: TOKEN_PROGRAM }, { encoding: 'base64', commitment: 'confirmed' }]);
@@ -314,18 +380,114 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
     }
     const shown = [...items, ...(held ?? [])];
     const pools = new Map();
-    if (shown.length) {
-      const r = await upstream(net, 'getMultipleAccounts', [shown.map((m) => m.vault), { encoding: 'base64', commitment: 'confirmed' }]);
-      (r?.value ?? []).forEach((a, i) => {
+    const supplies = new Map();
+    const keys = shown.flatMap((m) => [m.vault, m.yes_mint, m.no_mint]);
+    for (let i = 0; i < keys.length; i += MAX_ACCOUNTS) {
+      const chunk = keys.slice(i, i + MAX_ACCOUNTS);
+      const r = await upstream(net, 'getMultipleAccounts', [chunk, { encoding: 'base64', commitment: 'confirmed' }]);
+      (r?.value ?? []).forEach((a, j) => {
         const b = a?.data?.[0];
-        if (typeof b === 'string') pools.set(shown[i].address, tokenAmount(fromBase64(b)));
+        if (typeof b !== 'string') return;
+        const k = i + j, m = shown[Math.floor(k / 3)], d = fromBase64(b), s = supplies.get(m.address) ?? {};
+        if (k % 3 === 0) pools.set(m.address, tokenAmount(d));
+        else if (k % 3 === 1) supplies.set(m.address, { ...s, yes: mintSupply(d) });
+        else supplies.set(m.address, { ...s, no: mintSupply(d) });
       });
     }
-    const out = (m) => compact(m, pools.get(m.address) ?? 0n);
-    return json({ network: net, markets: items.map(out), held: held && held.map(out), next }, 200, { 'cache-control': 'private, max-age=15' });
+    const out = (m) => compact(m, pools.get(m.address) ?? 0n, supplies.get(m.address));
+    return json({ network: net, status, sort, markets: items.map(out), held: held && held.map(out), next }, 200, { 'cache-control': 'private, max-age=15' });
+  }
+
+  function lendConfig(net) {
+    const v = (name) => String(env?.[`${name}_${net.toUpperCase()}`] ?? env?.[name] ?? '').trim();
+    const program = v('LEND_PROGRAM');
+    const referrer = v('FEE_WALLET');
+    const markets = v('LEND_MARKETS').split(',').map((m) => m.trim()).filter(Boolean);
+    if (base58Length(program) !== 32 || base58Length(referrer) !== 32) return null;
+    if (markets.length === 0 || markets.length > MAX_LEND_MARKETS || markets.some((m) => base58Length(m) !== 32)) return null;
+    const blocked = new Set((v('LEND_BLOCKED_COUNTRIES') || 'US').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean));
+    return { program, referrer, markets, blocked };
+  }
+
+  async function reservesOf(net, program, market) {
+    const key = `${net}:${program}:${market}`;
+    const hit = lendCache.get(key);
+    if (hit && now() - hit.at < LEND_TTL_MS) return hit.value;
+    const r = await upstream(net, 'getProgramAccounts', [
+      program,
+      { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 0 }, filters: [{ dataSize: RESERVE_SIZE }, { memcmp: { offset: 32, bytes: market } }] },
+    ]);
+    if (!Array.isArray(r)) return null;
+    const list = [...new Set(r.map((e) => e?.pubkey).filter((k) => typeof k === 'string' && base58Length(k) === 32))].sort().slice(0, MAX_RESERVES);
+    lendCache.set(key, { at: now(), value: list });
+    return list;
+  }
+
+  async function lend(net, country) {
+    const cfg = lendConfig(net);
+    if (!cfg || !upstreamUrl(net)) return json({ error: 'unavailable' }, 503);
+    const markets = [];
+    for (const address of cfg.markets) {
+      const reserves = await reservesOf(net, cfg.program, address);
+      if (!reserves) return json({ error: 'upstream' }, 502);
+      if (reserves.length) markets.push({ address, reserves });
+    }
+    if (!markets.length) return json({ error: 'unavailable' }, 503);
+    const blocked = !country || cfg.blocked.has(country.toUpperCase());
+    return json({ network: net, program: cfg.program, referrer: cfg.referrer, markets, blocked });
+  }
+
+  const books = new Map();
+
+  async function book(url, net) {
+    const base = String(env?.[`DLOB_URL_${net.toUpperCase()}`] ?? '').trim();
+    const market = url.searchParams.get('market') ?? '';
+    if (!/^[A-Z0-9]{1,12}-PERP$/.test(market)) return json({ error: 'bad market' }, 400);
+    if (!/^https:\/\//.test(base)) return json({ error: 'unavailable' }, 503);
+    const key = `${net}:${market}`;
+    const hit = books.get(key);
+    if (hit && now() - hit.at < BOOK_TTL_MS) return json(hit.value, 200, { 'cache-control': 'public, max-age=1' });
+    let data;
+    try {
+      const res = await fetchImpl(`${base}/l2?marketName=${market}&depth=${BOOK_DEPTH}&includeVamm=true&includeOracle=true`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      data = res.ok ? await res.json() : null;
+    } catch {
+      data = null;
+    }
+    const side = (rows) => (Array.isArray(rows) ? rows : [])
+      .map((r) => ({ price: String(r?.price ?? ''), size: String(r?.size ?? ''), sources: Object.keys(r?.sources ?? {}).filter((k) => /^[a-z]{1,16}$/.test(k)) }))
+      .filter((r) => /^\d{1,20}$/.test(r.price) && /^\d{1,24}$/.test(r.size))
+      .slice(0, BOOK_DEPTH);
+    if (!data || !Array.isArray(data.bids) || !Array.isArray(data.asks)) return json({ error: 'upstream' }, 502);
+    const value = { network: net, market, bids: side(data.bids), asks: side(data.asks), oracle: /^\d{1,20}$/.test(String(data.oracle ?? '')) ? String(data.oracle) : null, slot: Number.isInteger(data.slot) ? data.slot : null, ts: Number.isInteger(data.ts) ? data.ts : null };
+    if (books.size > 64) books.clear();
+    books.set(key, { at: now(), value });
+    return json(value, 200, { 'cache-control': 'public, max-age=1' });
+  }
+
+  function perpConfig(net, country) {
+    const v = (name) => String(env?.[`${name}_${net.toUpperCase()}`] ?? env?.[name] ?? '').trim();
+    const program = v('PERP_PROGRAM');
+    const builder = v('BUILDER_WALLET') || v('FEE_WALLET');
+    const fee = v('BUILDER_FEE_TENTH_BPS');
+    if (base58Length(program) !== 32 || base58Length(builder) !== 32 || !/^\d{1,4}$/.test(fee) || Number(fee) > 1000) return null;
+    const blocked = new Set((v('PERP_BLOCKED_COUNTRIES') || 'US').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean));
+    return { network: net, program, builder, builder_fee_tenth_bps: Number(fee), blocked: !country || blocked.has(country.toUpperCase()) };
   }
 
   async function handle(request) {
+    const res = await route(request);
+    const origin = request.headers.get('origin') ?? '';
+    if (!LOCAL_ORIGIN.test(origin)) return res;
+    const out = new Response(res.body, res);
+    out.headers.set('access-control-allow-origin', origin);
+    out.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
+    out.headers.set('access-control-allow-headers', 'content-type');
+    out.headers.set('vary', 'origin');
+    return out;
+  }
+
+  async function route(request) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
     const { pathname } = new URL(request.url);
     try {
@@ -344,6 +506,33 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
         const config = predictConfig(want);
         if (!config) return json({ error: 'unavailable' }, 503);
         return json(config, 200, { 'cache-control': 'public, max-age=300' });
+      }
+      if (pathname === '/v1/lend') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
+        const gate = await limiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown', 2);
+        if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
+        const want = new URL(request.url).searchParams.get('network') ?? '';
+        if (!Object.hasOwn(NETWORKS, want)) return json({ error: 'unknown network' }, 400);
+        return await lend(want, request.cf?.country ?? request.headers.get('cf-ipcountry'));
+      }
+      if (pathname === '/v1/perp/book') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
+        const gate = await limiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
+        if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
+        const url = new URL(request.url);
+        const want = url.searchParams.get('network') ?? '';
+        if (!Object.hasOwn(NETWORKS, want)) return json({ error: 'unknown network' }, 400);
+        return await book(url, want);
+      }
+      if (pathname === '/v1/perp/config') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
+        const gate = await limiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
+        if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
+        const want = new URL(request.url).searchParams.get('network') ?? '';
+        if (!Object.hasOwn(NETWORKS, want)) return json({ error: 'unknown network' }, 400);
+        const config = perpConfig(want, request.cf?.country ?? request.headers.get('cf-ipcountry'));
+        if (!config) return json({ error: 'unavailable' }, 503);
+        return json(config, 200, { 'cache-control': 'private, max-age=300' });
       }
       if (pathname === '/v1/markets') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });

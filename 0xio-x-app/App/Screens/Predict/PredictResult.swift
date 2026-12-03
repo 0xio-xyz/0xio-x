@@ -28,11 +28,26 @@ struct PredictResultView: View {
     }
 
     func title(_ j: PredictJob) -> String {
+        let w: (String, String, String) = switch j.action {
+        case .buy: ("Buying", "Bought", "Not bought")
+        case .sell: ("Selling", "Sold", "Not sold")
+        case .switchSide: ("Switching", "Switched", "Not switched")
+        case .redeem: ("Redeeming", "Redeemed", "Not redeemed")
+        case .claim: ("Claiming", "Claimed", "Not claimed")
+        }
         switch j.state {
-        case .pending: j.claim ? "Claiming" : "Buying"
-        case .confirmed: j.claim ? "Claimed" : "Bought"
-        case .failed: j.claim ? "Not claimed" : "Not bought"
-        case .notConfirmed: "Not confirmed"
+        case .pending: return w.0
+        case .confirmed: return w.1
+        case .failed: return w.2
+        case .notConfirmed: return "Not confirmed"
+        }
+    }
+
+    func summary(_ j: PredictJob) -> String {
+        switch j.action {
+        case .buy: PredictFormat.shares(j.amount) + " " + j.side.label + " shares"
+        case .switchSide: PredictFormat.shares(j.amount) + " " + (j.side == .yes ? Outcome.no : .yes).label + " shares"
+        default: PredictFormat.usdc(j.amount) + " USDC"
         }
     }
 
@@ -43,7 +58,7 @@ struct PredictResultView: View {
             VStack(spacing: 0) {
                 MarkView(size: 72).opacity(quiet ? 0.5 : 1)
                 Text(title(j)).font(.x(26, .heavy)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
-                Text(j.claim ? PredictFormat.usdc(j.amount) + " USDC" : PredictFormat.shares(j.amount) + " " + j.side.label + " shares")
+                Text(summary(j))
                     .font(.x(15)).foregroundStyle(X.muted).padding(.top, 6)
                 Group {
                     switch j.state {
@@ -55,9 +70,9 @@ struct PredictResultView: View {
                         Text("Confirmed in \(s) s").font(.x(15, .bold)).foregroundStyle(X.paper)
                             .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.ink))
                     case .failed(let why):
-                        note(why == .slippage ? "The price moved past your minimum shares. Nothing was spent." : why == .onChain ? "It failed on Solana. Only the network fee was spent." : "Nothing was spent.")
+                        note(why == .slippage ? "The price moved past your minimum. Nothing was spent." : why == .onChain ? "It failed on Solana. Only the network fee was spent." : "Nothing was spent.")
                     case .notConfirmed:
-                        note("Could not check whether this went through. Check your positions before buying again.")
+                        note("Could not check whether this went through. Check your positions before trying again.")
                     }
                 }
                 .frame(height: 64, alignment: .top)
@@ -96,12 +111,20 @@ struct PredictResultView: View {
 
     func finish(_ j: PredictJob) {
         model.predict.job = nil
-        model.closePredictResult(claim: j.claim, market: j.market)
+        model.closePredictResult(claim: j.action != .buy, market: j.market)
     }
 
     func retry(_ j: PredictJob) {
         model.predict.job = nil
         model.closePredictResult(claim: true, market: j.market)
-        if j.claim { model.sheet = .predictClaim(j.market) } else if var d = model.predict.draft { d.reviewing = true; model.predict.draft = d; model.sheet = .predict(j.market, j.side) }
+        switch j.action {
+        case .claim: model.sheet = .predictClaim(j.market)
+        case .redeem: model.sheet = .predictRedeem(j.market)
+        default:
+            guard var d = model.predict.draft else { return }
+            d.reviewing = true
+            model.predict.draft = d
+            model.sheet = j.action == .buy ? .predict(j.market, j.side) : .predictTrade(j.market, j.action, j.side)
+        }
     }
 }

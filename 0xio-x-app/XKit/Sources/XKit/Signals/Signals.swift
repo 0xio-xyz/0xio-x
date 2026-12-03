@@ -223,6 +223,13 @@ public enum FlowMath {
         return m15 > 0 ? "in" : "out"
     }
 
+    public static func direction(_ v: Double) -> String? { v > 0 ? "net buying" : v < 0 ? "net selling" : nil }
+
+    public static func phrase(_ v: Double, amount: String, _ rest: String) -> (value: String, label: String) {
+        guard let d = direction(v) else { return ("Even", rest) }
+        return (amount, d + " " + rest)
+    }
+
     public static func short(_ v: Double) -> String {
         let a = abs(v), s = v < 0 ? "-$" : "+$"
         if a >= 1e6 { return s + String(format: "%.1fM", a / 1e6) }

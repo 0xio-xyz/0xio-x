@@ -85,7 +85,7 @@ struct PositionList: View {
 
     var lines: [PositionLine] {
         guard let c = model.catalog else { return [] }
-        return model.portfolio.positions.compactMap { p in
+        return model.plainPortfolio.positions.compactMap { p in
             let mark = model.prices[p.symbol]
             guard let r = LiveRisk.of(p, mark: mark, maintenance: c.asset(p.symbol)?.maintenance ?? 0.05) else { return nil }
             let o = model.withOdds(p, r)

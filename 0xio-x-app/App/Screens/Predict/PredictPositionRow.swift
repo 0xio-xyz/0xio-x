@@ -16,7 +16,7 @@ struct PredictPositionRow: View {
                     .foregroundStyle(item.side == .yes ? X.up : X.down)
                     .padding(.horizontal, 8).frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(item.side == .yes ? X.yesTint : X.noTint))
-                Text(m.name).font(.x(15, .bold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
+                Text(m.title).font(.x(15, .bold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 trailing(m, t, now)
             }

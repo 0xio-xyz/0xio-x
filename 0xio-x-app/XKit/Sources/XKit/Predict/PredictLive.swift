@@ -19,7 +19,6 @@ public enum PredictNetwork {
 
 public enum PredictCosts {
     public static let signatureFee: UInt64 = 5_000
-    public static let tokenAccountRent: UInt64 = 2_039_280
     public static let usdcDecimals = 6.0
 }
 
@@ -39,52 +38,74 @@ public struct PredictListing: Sendable, Decodable, Equatable {
     let winningSide: UInt8
     let name: String
     let pool: String
+    let yesMint: String?
+    let noMint: String?
+    let initialPriceBps: UInt16?
+    let yesSupply: String?
+    let noSupply: String?
 
     enum CodingKeys: String, CodingKey {
         case address, authority, collateral, resolved, name, pool
         case marketID = "market_id", startTS = "start_ts", endTS = "end_ts", lZero = "l_zero", reserveYes = "reserve_yes", reserveNo = "reserve_no"
         case lastAccrualTS = "last_accrual_ts", totalLPShares = "total_lp_shares", winningSide = "winning_side"
+        case yesMint = "yes_mint", noMint = "no_mint", initialPriceBps = "initial_price_bps", yesSupply = "yes_supply", noSupply = "no_supply"
     }
 
     public var market: PredictListed? {
         guard let id = UInt64(marketID), let a = PublicKey(base58: address), a == PredictProgram.marketAddress(id),
-              let auth = PublicKey(base58: authority), let col = PublicKey(base58: collateral), name.count <= 64 else { return nil }
+              let auth = PublicKey(base58: authority), let col = PublicKey(base58: collateral), name.utf8.count <= 64 else { return nil }
         let m = ChainMarket(address: a, authority: auth, marketID: id, collateralMint: col, startTS: startTS, endTS: endTS, lZero: lZero, reserveYes: reserveYes,
-                            reserveNo: reserveNo, lastAccrualTS: lastAccrualTS, totalLPShares: totalLPShares, resolved: resolved, winningSide: winningSide, name: name)
-        return PredictListed(market: m, pool: UInt64(pool) ?? 0)
+                            reserveNo: reserveNo, lastAccrualTS: lastAccrualTS, totalLPShares: totalLPShares, resolved: resolved, winningSide: winningSide, name: name,
+                            initialPriceBps: initialPriceBps ?? 0)
+        if let y = yesMint, y != m.yesMint.base58 { return nil }
+        if let n = noMint, n != m.noMint.base58 { return nil }
+        return PredictListed(market: m, pool: UInt64(pool) ?? 0, yesSupply: yesSupply.flatMap { UInt64($0) }, noSupply: noSupply.flatMap { UInt64($0) })
     }
 }
 
 public struct PredictListed: Sendable, Equatable, Identifiable {
     public let market: ChainMarket
     public let pool: UInt64
+    public let yesSupply: UInt64?
+    public let noSupply: UInt64?
     public var id: String { market.id }
-    public init(market: ChainMarket, pool: UInt64) { self.market = market; self.pool = pool }
+    public init(market: ChainMarket, pool: UInt64, yesSupply: UInt64? = nil, noSupply: UInt64? = nil) {
+        self.market = market; self.pool = pool; self.yesSupply = yesSupply; self.noSupply = noSupply
+    }
 }
+
+public enum PredictStatusFilter: String, Sendable { case open, awaiting, resolved, all }
 
 public struct PredictPage: Sendable, Equatable {
     public let markets: [PredictListed]
     public let held: [PredictListed]?
     public let next: String?
-    public init(markets: [PredictListed], held: [PredictListed]?, next: String?) { self.markets = markets; self.held = held; self.next = next }
+    public let status: PredictStatusFilter?
+    public init(markets: [PredictListed], held: [PredictListed]?, next: String?, status: PredictStatusFilter? = nil) {
+        self.markets = markets; self.held = held; self.next = next; self.status = status
+    }
 
     public static func parse(_ data: Data, network: String) throws -> PredictPage {
-        struct Raw: Decodable { let network: String; let markets: [PredictListing]; let held: [PredictListing]?; let next: String? }
+        struct Raw: Decodable { let network: String; let markets: [PredictListing]; let held: [PredictListing]?; let next: String?; let status: String? }
         let r = try JSONDecoder().decode(Raw.self, from: data)
         guard r.network == network else { throw SolanaRPCError.badResponse }
-        return PredictPage(markets: r.markets.compactMap(\.market), held: r.held?.compactMap(\.market), next: r.next)
+        return PredictPage(markets: r.markets.compactMap(\.market), held: r.held?.compactMap(\.market), next: r.next, status: r.status.flatMap(PredictStatusFilter.init))
     }
+
+    public static func listed(_ markets: [ChainMarket], accounts: [[UInt8]?]) -> [PredictListed] {
+        markets.enumerated().map { i, m in
+            let at = { (k: Int) in 3 * i + k < accounts.count ? accounts[3 * i + k] : nil }
+            return PredictListed(market: m, pool: TokenAccount.amount(at(0)), yesSupply: MintAccount.supply(at(1)), noSupply: MintAccount.supply(at(2)))
+        }
+    }
+
+    public static func keys(_ markets: [ChainMarket]) -> [PublicKey] { markets.flatMap { [$0.vault, $0.yesMint, $0.noMint] } }
 }
 
-public enum PredictTopic {
-    static let crypto: Set<String> = ["SOL", "BTC", "ETH", "JUP", "BONK", "WIF", "JTO", "PYTH", "RAY", "XRP", "DOGE", "HYPE", "SUI", "BNB", "ADA", "AVAX", "LINK", "TRUMP", "PENGU"]
-    static let stocks: Set<String> = ["NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "SPY", "QQQ", "COIN", "MSTR", "HOOD"]
-
-    public static func of(_ name: String) -> String {
-        let words = name.uppercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
-        if words.contains(where: crypto.contains) { return "Crypto" }
-        if words.contains(where: stocks.contains) { return "Stocks" }
-        return "Other"
+public enum MintAccount {
+    public static func supply(_ data: [UInt8]?) -> UInt64? {
+        guard let d = data, d.count >= 82 else { return nil }
+        return Bytes.readU64(d, 36)
     }
 }
 
@@ -134,6 +155,60 @@ public struct PredictClaim: Sendable, Equatable {
     }
 }
 
+public struct PredictRedeem: Sendable, Equatable {
+    public let scope: Scope
+    public let market: ChainMarket
+    public let payer: PublicKey
+    public let pairs: UInt64
+    public let message: LegacyMessage
+
+    public static func build(scope: Scope, market m: ChainMarket, pairs: UInt64, blockhash: PublicKey, network: String) throws -> PredictRedeem {
+        guard PredictNetwork.chain(scope) == network, pairs > 0, let payer = PublicKey(base58: scope.address) else { throw TransactionError.scope }
+        guard let ac = PredictProgram.createATAIdempotent(payer: payer, owner: payer, mint: m.collateralMint),
+              let redeem = PredictProgram.redeemPair(m, user: payer, amount: pairs) else { throw TransactionError.noPayer }
+        let msg = LegacyMessage(payer: payer, instructions: [PredictProgram.computeLimit(), ac, redeem], blockhash: blockhash)
+        _ = try msg.transaction(signatures: [[UInt8](repeating: 0, count: 64)])
+        return PredictRedeem(scope: scope, market: m, payer: payer, pairs: pairs, message: msg)
+    }
+
+    public func assertScope(_ current: Scope?, network: String) throws {
+        guard let current, current == scope, PredictNetwork.chain(scope) == network, payer.base58 == current.address else { throw TransactionError.scope }
+    }
+}
+
+public enum PredictAction: String, Sendable, Equatable, CaseIterable { case buy, sell, switchSide, redeem, claim }
+
+public struct PredictSwapPlan: Sendable, Equatable {
+    public let quote: PredictQuote
+    public let appFee: UInt64
+
+    public var minimumNet: UInt64 { quote.minOutput > appFee ? quote.minOutput - appFee : 0 }
+    public var expectedNet: UInt64 { quote.output > appFee ? quote.output - appFee : 0 }
+
+    public static func direction(_ action: PredictAction, side: Outcome) -> SwapDirection? {
+        switch action {
+        case .buy: side == .yes ? .usdcToYes : .usdcToNo
+        case .sell: side == .yes ? .yesToUsdc : .noToUsdc
+        case .switchSide: side == .yes ? .yesToNo : .noToYes
+        case .redeem, .claim: nil
+        }
+    }
+
+    public static func make(_ m: ChainMarket, _ action: PredictAction, side: Outcome, shares: UInt64, config: PredictConfig, feeAccountExists: Bool, at now: Int64) -> PredictSwapPlan? {
+        guard action == .sell || action == .switchSide, let d = direction(action, side: side), let q = PredictQuoter.quote(m, d, amountIn: shares, at: now) else { return nil }
+        let fee = feeAccountExists ? PredictFee.app(direction: d, amountIn: q.amountIn, minOutput: q.minOutput, bps: config.feeBps, own: config.wallet == m.authority) : 0
+        return PredictSwapPlan(quote: q, appFee: fee)
+    }
+}
+
+public extension PredictQuote {
+    private var yesSide: Bool { direction == .usdcToYes || direction == .yesToUsdc || direction == .noToYes }
+    var yesBefore: Double { yesSide ? priceBefore : 1 - priceBefore }
+    var yesAfter: Double { yesSide ? priceAfter : 1 - priceAfter }
+    func price(_ o: Outcome) -> (before: Double, after: Double) { o == .yes ? (yesBefore, yesAfter) : (1 - yesBefore, 1 - yesAfter) }
+    var moveCents: Int { Int((abs(yesAfter - yesBefore) * 100).rounded()) }
+}
+
 public extension LegacyMessage {
     func signed(_ tx: [UInt8], by payer: PublicKey) throws -> [UInt8] {
         guard signerCount == 1, tx.count == 1 + 64 + serialized.count, tx[0] == 1, Array(tx[65...]) == serialized,
@@ -154,7 +229,8 @@ public enum PredictTxStatus: Sendable, Equatable { case confirmed, failed, unkno
 
 public protocol PredictChainSource: Sendable {
     func config(_ network: String) async throws -> PredictConfig
-    func page(_ network: String, wallet: String?, cursor: String?) async throws -> PredictPage
+    func page(_ network: String, wallet: String?, cursor: String?, status: PredictStatusFilter) async throws -> PredictPage
+    func programMarkets(_ network: String) async throws -> [ChainMarket]
     func accounts(_ network: String, _ keys: [PublicKey]) async throws -> [[UInt8]?]
     func market(_ network: String, _ address: PublicKey) async throws -> ChainMarket
     func balance(_ network: String, _ address: String) async throws -> UInt64
@@ -177,9 +253,9 @@ public struct PredictLiveSource: PredictChainSource {
 
     public func config(_ network: String) async throws -> PredictConfig { try await endpoint.config(network, store: store) }
 
-    public func page(_ network: String, wallet: String?, cursor: String?) async throws -> PredictPage {
+    public func page(_ network: String, wallet: String?, cursor: String?, status: PredictStatusFilter) async throws -> PredictPage {
         var c = URLComponents(url: endpoint.base.appendingPathComponent("v1/markets"), resolvingAgainstBaseURL: false)
-        c?.queryItems = [URLQueryItem(name: "network", value: network)] + (wallet.map { [URLQueryItem(name: "wallet", value: $0)] } ?? [])
+        c?.queryItems = [URLQueryItem(name: "network", value: network), URLQueryItem(name: "status", value: status.rawValue)] + (wallet.map { [URLQueryItem(name: "wallet", value: $0)] } ?? [])
             + (cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
         guard let u = c?.url else { throw SolanaRPCError.badResponse }
         let (d, resp) = try await endpoint.session.data(for: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
@@ -189,6 +265,9 @@ public struct PredictLiveSource: PredictChainSource {
     }
 
     public func accounts(_ network: String, _ keys: [PublicKey]) async throws -> [[UInt8]?] { try await rpc(network).accounts(keys) }
+    public func programMarkets(_ network: String) async throws -> [ChainMarket] {
+        try await rpc(network).predictMarkets().filter { PredictProgram.marketAddress($0.marketID) == $0.address }
+    }
     public func balance(_ network: String, _ address: String) async throws -> UInt64 { try await rpc(network).balance(address) }
 
     public func market(_ network: String, _ address: PublicKey) async throws -> ChainMarket {

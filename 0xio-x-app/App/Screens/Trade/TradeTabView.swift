@@ -48,6 +48,7 @@ struct TradeTabView: View {
                     if hits.isEmpty { Text("No match").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 44) }
                     ForEach(hits) { MarketRow(asset: $0) }
                 }
+                if q.isEmpty || !hits.isEmpty { DataCredit().padding(.top, 12).padding(.bottom, 4) }
                 Color.clear.frame(height: 130)
             }
             .padding(.horizontal, 20)

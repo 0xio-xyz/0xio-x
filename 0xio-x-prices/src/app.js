@@ -1,13 +1,13 @@
 import { assetMap, isMint, pickVariant, PERPS } from './assets.js';
-import { makeStore } from './cache.js';
-import { makeLogos } from './logo.js';
-import * as crowd from './crowding.js';
-import * as flowm from './flow.js';
-import * as odds from './odds.js';
+import { makeStore } from './edge/cache.js';
+import { makeLogos } from './sources/logo.js';
+import * as crowd from './feeds/crowding.js';
+import * as flowm from './feeds/flow.js';
+import * as odds from './feeds/odds.js';
 import * as parse from './parse.js';
-import { makeLimiter } from './ratelimit.js';
-import { makeTokens, pool, sleep } from './tokens.js';
-import { makeUpstream, proState } from './upstream.js';
+import { makeLimiter } from './edge/ratelimit.js';
+import { makeTokens, pool, sleep } from './sources/tokens.js';
+import { makeUpstream, proState } from './sources/upstream.js';
 
 export const RANGES = {
   '1d': { days: 1, interval: '15m', ttlMs: 5 * 60 * 1000 },
@@ -252,7 +252,7 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
       field('global', TTL.market, '/global', (d) => ({ value_pct: parse.dominance(d).value_pct })),
       field('volatility', TTL.volatility, `/coins/${btc}/market_chart?vs_currency=usd&days=31&interval=daily`, (d) => {
         const closes = parse.series(d).slice(-31).map((p) => p[1]);
-        return { value_pct: parse.realizedVolatility(closes), closes: closes.length };
+        return { value_pct: parse.realizedVolatility(closes), closes: closes.length, low_usd: Math.min(...closes), high_usd: Math.max(...closes), last_usd: closes[closes.length - 1] };
       }),
       field('perps', TTL.market, `/derivatives?coin_ids=${Object.values(coins).join(',')}&contract_type=perpetual&order=open_interest_desc&per_page=250`, (d) => parse.perps(d, coins, now())),
     ]);

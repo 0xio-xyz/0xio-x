@@ -6,27 +6,12 @@ struct SignalAlerts: View {
 
     var body: some View {
         let g = model.signals, st = g.settings
-        let lead = st.follows.first ?? OddsFollow(asset: "SOL", leverage: 20, side: .long)
-        let r = g.result(lead)
-        VStack(spacing: 10) {
-            IslandPreview(follow: lead, result: r).padding(.vertical, 4)
+        let r = g.result(st.island.odds)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Island").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4)
+            IslandSetting()
             card {
                 Text("Leverage odds").font(.x(17, .bold)).frame(maxWidth: .infinity, minHeight: 31, alignment: .leading)
-                WrapLayout(spacing: 6) {
-                    ForEach(st.follows) { f in
-                        Button { withAnimation(X.fade) { model.signals.update { $0.unfollow(f) } } } label: {
-                            HStack(spacing: 6) {
-                                CoinIcon(symbol: f.asset, size: 18)
-                                Text(f.label).font(.x(14, .semibold))
-                                Text("−").font(.x(14, .bold)).opacity(0.7)
-                            }
-                            .foregroundStyle(X.paper).padding(.horizontal, 10).frame(height: 32).background(X.ink, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Stop following " + f.label)
-                    }
-                    if st.follows.count < SignalSettings.maxFollows { followMenu(st) }
-                }
                 Rail(odds: r?.odds, red: st.redNumber, island: st.redIsland)
                 HStack {
                     Text("Red number").font(.x(15)).foregroundStyle(X.muted)
@@ -39,6 +24,7 @@ struct SignalAlerts: View {
                     StepPick(value: "\(st.redIsland)%", step: { d in model.signals.update { $0.stepIsland(d) } }, by: 5)
                 }
             }
+            .padding(.top, 12)
             card {
                 Toggle(isOn: Binding(get: { st.spikeAlerts }, set: { v in withAnimation(X.fade) { model.signals.update { $0.spikeAlerts = v } } })) {
                     Text("Money flow spikes").font(.x(17, .bold))
@@ -61,24 +47,6 @@ struct SignalAlerts: View {
         .foregroundStyle(X.ink)
     }
 
-    func followMenu(_ st: SignalSettings) -> some View {
-        Menu {
-            ForEach(SignalChannel.assets.sortedSOLFirst, id: \.self) { a in
-                Menu(a) {
-                    ForEach(SignalSettings.followable.filter { $0.asset == a && !st.follows.contains($0) }) { f in
-                        Button("\(f.leverage)x \(f.side.rawValue)") { withAnimation(X.fade) { model.signals.update { $0.follow(f) } } }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text("+").font(.x(14, .bold)).foregroundStyle(.white).frame(width: 18, height: 18).background(X.accent, in: Circle())
-                Text("Follow").font(.x(14, .semibold)).foregroundStyle(X.ink)
-            }
-            .padding(.horizontal, 10).frame(height: 32).background(X.card, in: Capsule())
-        }
-    }
-
     func card<C: View>(@ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) { c() }
             .padding(.horizontal, 14).padding(.vertical, 12)
@@ -87,27 +55,171 @@ struct SignalAlerts: View {
     }
 }
 
-struct IslandPreview: View {
-    let follow: OddsFollow
-    let result: OddsResult?
+struct IslandFace {
+    var lead: String = ""
+    var arc: Double?
+    var value: String = ""
+    var up = false
+    var title: String = ""
+    var line: String = ""
+}
+
+struct IslandSetting: View {
+    @Environment(AppModel.self) private var model
+    @State private var open = false
+    static let morph = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.32)
+
     var body: some View {
-        let lv = result?.level ?? .lo, odds = result?.odds ?? 0
-        HStack {
-            HStack(spacing: 6) {
-                CoinIcon(symbol: follow.asset, size: 22)
-                Text("\(follow.leverage)x \(follow.side.rawValue)").font(.x(15, .bold)).foregroundStyle(.white).lineLimit(1)
+        let c = model.signals.settings.island, position = model.liveRisk
+        let face = position.map(positionFace) ?? self.face(c.kind)
+        let empty = position == nil && c.kind == .off
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Button { withAnimation(Self.morph) { open.toggle() } } label: {
+                    IslandPill(face: face, off: empty, expanded: open && !empty)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 10).padding(.horizontal, 10)
+                        .background(LinearGradient(colors: [Color(hex: 0x3A3D44), Color(hex: 0x23252A)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .frame(height: 112)
+                .accessibilityLabel(empty ? "Island off" : face.title)
+                .accessibilityHint("Shows the expanded island")
+                Text(position == nil ? " " : "Your open position shows until it closes")
+                    .font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity).frame(height: 20).padding(.top, 8)
+                ScrollView(.horizontal) { options(c).padding(.horizontal, 2) }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: 36).padding(.top, 6)
             }
-            Spacer(minLength: 6)
-            HStack(spacing: 6) {
-                Cells(fraction: odds * 2, count: 6, on: lv.lit, off: lv.unlit, height: 10).frame(width: 44)
-                Text(result.map { OddsMath.percent($0.odds) } ?? " ").font(.x(15, .bold)).monospacedDigit().foregroundStyle(lv == .hi ? .white : lv.number).fixedSize()
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
+            .raised(20)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(IslandKind.allCases) { k in strip(k, on: k == c.kind).id(k) }
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 4)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, -20)
+                .onAppear { proxy.scrollTo(c.kind) }
+                .onChange(of: c.kind) { _, k in withAnimation(X.easeOut) { proxy.scrollTo(k) } }
+            }
+            .padding(.top, 6)
+        }
+        .sensoryFeedback(.selection, trigger: c)
+    }
+
+    @ViewBuilder func options(_ c: IslandChoice) -> some View {
+        let set: (@escaping (inout IslandChoice) -> Void) -> Void = { f in withAnimation(X.fade) { model.signals.update { f(&$0.island) } } }
+        HStack(spacing: 6) {
+            switch c.kind {
+            case .odds:
+                SheetChips(items: SignalChannel.assets, selected: c.odds.asset, label: { $0 }) { v in set { $0.odds = OddsFollow(asset: v, leverage: $0.odds.leverage, side: $0.odds.side) } }
+                Color.clear.frame(width: 6)
+                SheetChips(items: OddsMath.leverages, selected: c.odds.leverage, label: { "\($0)x" }) { v in set { $0.odds = OddsFollow(asset: $0.odds.asset, leverage: v, side: $0.odds.side) } }
+                Color.clear.frame(width: 6)
+                SheetChips(items: [Side.long, .short], selected: c.odds.side, label: { $0.rawValue.capitalized }) { v in set { $0.odds = OddsFollow(asset: $0.odds.asset, leverage: $0.odds.leverage, side: v) } }
+            case .flow:
+                SheetChips(items: FlowWindow.allCases, selected: c.flowWindow, label: \.label) { v in set { $0.flowWindow = v } }
+                Color.clear.frame(width: 6)
+                SheetChips(items: IslandChoice.flowScopes, selected: c.flowScope, label: { $0 == .all ? $0.label : $0.short }) { v in set { $0.flowScope = v } }
+            case .crowding:
+                SheetChips(items: SignalChannel.assets, selected: c.crowdAsset, label: { $0 }) { v in set { $0.crowdAsset = v } }
+            default:
+                Color.clear.frame(width: 1, height: 32)
             }
         }
-        .padding(.leading, 8).padding(.trailing, 12)
-        .frame(width: 236, height: 37)
-        .background(lv == .hi ? S.red : .black, in: Capsule())
-        .animation(X.fade, value: lv)
-        .accessibilityElement(children: .combine)
+        .frame(height: 36)
+    }
+
+    func strip(_ k: IslandKind, on: Bool) -> some View {
+        Button { withAnimation(X.fade) { model.signals.update { $0.island.kind = k } } } label: {
+            VStack(spacing: 10) {
+                IslandPill(face: face(k), off: k == .off, mini: true)
+                    .overlay { if on { Capsule().strokeBorder(Color(hex: 0x3A3A3A), lineWidth: 1) } }
+                Text(k.name).font(.x(13.5, .semibold)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1)
+            }
+            .frame(width: 150, height: 96)
+            .background { if on { InkShape(radius: 18) } else { RaisedShape(radius: 18, small: true) } }
+            .contentShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(RowPress())
+        .accessibilityLabel(k.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    func face(_ k: IslandKind) -> IslandFace {
+        let g = model.signals, c = g.settings.island
+        switch k {
+        case .off:
+            return IslandFace()
+        case .odds:
+            let f = c.odds, r = g.result(f), v = r.map { OddsMath.percent($0.odds) } ?? " "
+            return IslandFace(lead: "\(f.asset) \(f.leverage)x", value: v, title: v + " chance \(f.asset) \(f.leverage)x \(f.side.rawValue) is liquidated", line: "Next 24h from recent price swings")
+        case .flow:
+            guard let b = g.flow else { return IslandFace(lead: "Flow", value: " ") }
+            let s = ReadingState.flow(b, window: c.flowWindow, scope: c.flowScope)
+            return IslandFace(lead: "Flow", value: s.value, up: !s.down, title: s.title, line: s.line)
+        case .crowding:
+            let x = g.crowding?.assets[c.crowdAsset]
+            return IslandFace(lead: c.crowdAsset, value: x.map { String($0.score) } ?? " ", title: c.crowdAsset + " is " + (x?.label.lowercased() ?? ""), line: "Leverage score \(x?.score ?? 0) of 100")
+        case .mood:
+            let s = g.mood.flatMap(ReadingState.mood)
+            return IslandFace(arc: s?.score ?? 0, value: s?.value ?? " ", title: s?.title ?? "", line: s?.line ?? "")
+        case .stocks:
+            let s = model.stocksMood.map { ReadingState.stocks($0, asOf: 0) }
+            return IslandFace(arc: s?.score ?? 0, value: s?.value ?? " ", title: s?.title ?? "", line: s?.line ?? "")
+        }
+    }
+
+    func positionFace(_ p: (Position, LiveRisk)) -> IslandFace {
+        let (pos, r) = p, pnl = PerpMath.pnl(side: pos.side, size: pos.size, entry: pos.entry, mark: r.mark)
+        let lev = Format.leverageShort((pos.leverage * 10).rounded() / 10), v = (pnl < 0 ? "-$" : "+$") + Format.group(abs(pnl), digits: 0)
+        return IslandFace(lead: pos.symbol + " " + lev, value: v, up: pnl >= 0, title: "\(pos.symbol) \(lev) \(pos.side.rawValue), \(Format.signedUSD(pnl))",
+                          line: "Liquidation \(Format.price(r.liquidation)), \(LiveRisk.percent(r.distance)) away")
+    }
+}
+
+struct IslandPill: View {
+    let face: IslandFace
+    var off = false
+    var mini = false
+    var expanded = false
+
+    var body: some View {
+        let w: CGFloat = mini ? (off ? 70 : 126) : expanded ? 340 : off ? 126 : 236, h: CGFloat = mini ? 30 : expanded ? 92 : 37
+        ZStack {
+            if !mini {
+                Circle().fill(Color(hex: 0x0B0D14)).overlay(Circle().strokeBorder(Color(hex: 0x11131A), lineWidth: 3)).frame(width: 19, height: 19)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .offset(x: w / 2 + 34, y: 9)
+            }
+            if expanded {
+                VStack(spacing: 4) {
+                    Text(face.title).font(.x(15, .bold)).foregroundStyle(.white)
+                    Text(face.line).font(.x(13)).foregroundStyle(Color(hex: 0xBDBDBD))
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 16).padding(.top, 40)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
+            } else if !off {
+                HStack(spacing: 6) {
+                    if let a = face.arc { MoodArc(value: a, dots: 11, dot: 11, dark: true).frame(width: mini ? 22 : 26) }
+                    else { Text(face.lead).font(.x(mini ? 12 : 14, .semibold)).lineLimit(1).fixedSize() }
+                    Spacer(minLength: 4)
+                    Text(face.value).font(.x(mini ? 12 : 14, .semibold)).monospacedDigit().foregroundStyle(face.up ? Color(hex: 0x5FD39A) : Color(hex: 0xF5F5F5)).lineLimit(1).fixedSize()
+                }
+                .foregroundStyle(Color(hex: 0xF5F5F5))
+                .padding(.leading, mini ? 9 : 12).padding(.trailing, mini ? 10 : 14)
+                .transition(.opacity)
+            }
+        }
+        .frame(width: w, height: h)
+        .background(.black, in: RoundedRectangle(cornerRadius: expanded ? 32 : h / 2, style: .continuous))
     }
 }
 
@@ -128,33 +240,5 @@ struct Rail: View {
         .animation(X.fade, value: red)
         .animation(X.fade, value: island)
         .accessibilityHidden(true)
-    }
-}
-
-struct WrapLayout: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
-        for s in subviews {
-            let z = s.sizeThatFits(.unspecified)
-            if x > 0 && x + z.width > w { y += row + spacing; x = 0; row = 0 }
-            x += z.width + spacing
-            row = max(row, z.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: min(widest, w), height: y + row)
-    }
-
-    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = b.minX, y = b.minY, row: CGFloat = 0
-        for s in subviews {
-            let z = s.sizeThatFits(.unspecified)
-            if x > b.minX && x + z.width > b.maxX { y += row + spacing; x = b.minX; row = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(z))
-            x += z.width + spacing
-            row = max(row, z.height)
-        }
     }
 }

@@ -30,11 +30,34 @@ enum DebugScene {
         case "perp-stock": model.tab = .trade; model.pushes = [.perp("TSLA")]
         case "spot": model.tab = .trade; model.pushes = [.perp("NVDA")]; model.sheet = .spot("NVDA", .buy)
         case "review": model.tab = .trade; model.pushes = [.perp("SOL")]; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 5, type: .market, limit: nil))
-        case "predict": model.tab = .predict
-        case "predict-claim": model.tab = .profile; model.sheet = .confirm(.claimPrediction(market: "btc58"))
-        case "predict-market": model.tab = .predict; model.pushes = [.predictMarket(Self.arg("-XMkt") ?? "sol70")]
-        case "predict-buy": model.tab = .predict; model.pushes = [.predictMarket(Self.arg("-XMkt") ?? "sol70")]; model.sheet = .predict(Self.arg("-XMkt") ?? "sol70", .yes)
-        case "predict-review": model.tab = .predict; model.pushes = [.predictMarket("sol70")]; model.sheet = .confirm(.predict(market: "sol70", side: .yes, usdc: 100))
+        case "predict", "predict-empty": model.tab = .predict; await predictReady(model)
+        case "predict-market", "predict-resolved":
+            await predictReady(model)
+            model.tab = .predict; model.pushes = [.predictMarket(predictID(scene == "predict-resolved" ? "res" : Self.arg("-XMkt") ?? "0"))]
+        case "predict-buy", "predict-review":
+            await predictReady(model)
+            let id = predictID(Self.arg("-XMkt") ?? "0"), side: Outcome = Self.arg("-XSide") == "no" ? .no : .yes
+            model.tab = .predict; model.pushes = [.predictMarket(id)]
+            model.predict.draft = PredictDraft(market: id, side: side, amount: Self.arg("-XAmt") ?? "50", reviewing: scene == "predict-review")
+            model.sheet = .predict(id, side)
+        case "predict-claim":
+            await predictReady(model)
+            model.tab = .predict; model.pushes = [.predictMarket(predictID("res"))]; model.sheet = .predictClaim(predictID("res"))
+        case "predict-result":
+            await predictReady(model)
+            let claim = Self.arg("-XClaim") != nil
+            let state: PredictJobState = switch Self.arg("-XPredictResult") ?? "pending" {
+            case "confirmed": .confirmed(seconds: 2)
+            case "failed": .failed(.slippage)
+            case "unclear": .notConfirmed
+            default: .pending
+            }
+            model.tab = .predict
+            model.predict.job = PredictJob(market: predictID(claim ? "res" : "0"), claim: claim, side: .yes, amount: claim ? 50_000_000 : 84_430_000,
+                                           signature: "5aHiSoFtBnTyVwojoBriwijzrVbs8uVwLXyEcBaZm2jQ1sUB4wJdb5rdhqyJAV26MX1GGrYuooPoUsC9PdNUfC4D", state: state)
+            model.pushes = [.predictMarket(predictID(claim ? "res" : "0")), .predictResult]
+        case "transfer-in": model.pushes = [.transferIn]
+        case "cash-soon": model.sheet = .cashSoon
         case "lend": model.tab = .lend
         case "lend-positions": model.tab = .lend; model.pushes = [.lendPositions]
         case "lend-market": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "USDC")]
@@ -46,9 +69,11 @@ enum DebugScene {
         case "cashout": model.tab = .profile; model.sheet = .cashOut
         case "private": model.sheet = .shield(.send, "USDC")
         case "private-review": model.sheet = .confirm(.shield(kind: .send, symbol: "USDC", amount: 80, recipient: model.catalog?.recipients.first))
-        case "profile": model.tab = .profile
+        case "profile": await predictReady(model); model.tab = .profile
         case "margin": model.tab = .profile; if let p = model.portfolio.positions.first { model.sheet = .margin(p.id) }
-        case "notifications": model.tab = .profile; model.pushes = [.notifications]
+        case "notifications":
+            model.tab = .profile; model.pushes = [.notifications]
+            if let k = Self.arg("-XIsland").flatMap(IslandKind.init(rawValue:)) { model.signals.update { $0.island.kind = k } }
         case "home-edit": model.tab = .home; model.homeEditing = true
         case "drag-demo":
             model.tab = .home
@@ -62,9 +87,12 @@ enum DebugScene {
         case "tile-settings": model.tab = .home; model.homeEditing = true; model.homeSettings = HomeTile(rawValue: Self.arg("-XSet") ?? "odds")
         case "live-odds", "live-position", "live-flow", "live-crowding":
             if scene != "live-position" { model.portfolio.positions = []; model.practicePortfolio.positions = [] }
-            if scene == "live-odds" { model.signals.update { $0.follows = [SignalDemo.follow(Self.arg("-XLevel") ?? "lo")] } }
+            if scene == "live-odds" { model.signals.update { $0.island.kind = .odds; $0.island.odds = SignalDemo.follow(Self.arg("-XLevel") ?? "lo") } }
             try? await Task.sleep(for: .seconds(1))
             await SignalDemo.startLive(scene, level: Self.arg("-XLevel") ?? "lo")
+        case "island-kind":
+            model.portfolio.positions = []; model.practicePortfolio.positions = []
+            model.signals.update { $0.island.kind = IslandKind(rawValue: Self.arg("-XIsland") ?? "mood") ?? .mood }
         case "ask": model.tab = .trade; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 10, type: .market, limit: nil))
         case "island":
             try? await Task.sleep(for: .seconds(2))
@@ -72,6 +100,30 @@ enum DebugScene {
                 model.alerts.show(.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation))
             }
         default: break
+        }
+    }
+
+    static func predictReady(_ model: AppModel) async {
+        if let s = model.scope { await model.predict.start(s) }
+    }
+
+    static func predictID(_ k: String) -> String {
+        k == "res" ? MockPredictChain.resolved.id : MockPredictChain.open[min(Int(k) ?? 0, MockPredictChain.open.count - 1)].id
+    }
+
+    static func alertDemo(_ model: AppModel) async {
+        guard ProcessInfo.processInfo.arguments.contains("-XAlertDemo") else { return }
+        let events: [AlertEvent] = [
+            .notFilled(symbol: "NVDA", limit: 182.5),
+            .flowSpike(symbol: "SOL", m15: 113_200, h1: 157_500),
+            .moodExtreme(value: 17),
+            .flowSpike(symbol: "BRK.B", m15: -1_250_000, h1: -12_500_000),
+            .liquidationNear(symbol: "BTC", side: .short, leverage: 25, distance: 0.034, liquidation: 61_234.5),
+        ]
+        for _ in 0..<400 where model.phase != .main { try? await Task.sleep(for: .milliseconds(500)) }
+        for e in events {
+            try? await Task.sleep(for: .seconds(4))
+            model.alerts.show(e)
         }
     }
 
@@ -83,6 +135,13 @@ enum DebugScene {
 
     static func probeIfAsked(_ model: AppModel) async {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-XRefreshProbe") {
+            for _ in 0..<40 where model.scope == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            try? await Task.sleep(for: .seconds(15))
+            await model.refreshInBackground()
+            note("XREFRESH done")
+            return
+        }
         if args.contains("-XRPCProbe") {
             for _ in 0..<40 where model.user == nil { try? await Task.sleep(for: .milliseconds(500)) }
             let address = model.user?.address ?? MockMarketProvider.address

@@ -28,7 +28,7 @@ Self-custody iOS app on Solana for trading, predicting, lending and borrowing to
 
 ## Install
 
-- TestFlight: <TestFlight link>
+- TestFlight: https://testflight.apple.com/join/BccenuhQ
 - [x.0xio.xyz](https://x.0xio.xyz): access is invite only; join the waitlist there
 
 Tokenized stocks, perps and prediction markets are not offered to US persons or in other restricted regions.
@@ -44,11 +44,13 @@ Tokenized stocks, perps and prediction markets are not offered to US persons or 
 
 ## What was built from 1 Dec
 
-- **Widgets and Dynamic Island:** Leverage odds (the chance a 5x, 10x or 20x long or short is liquidated within 24h, or your own position), Solana money flow (net buys across Solana DEX pools, with a spike alert), Crowding (whether a move is led by leverage or spot) and Crypto mood (a dot arc meter, small, medium and lock screen).
+- **Widgets and Dynamic Island:** Leverage odds (the chance a 5x, 10x or 20x long or short is liquidated within 24h, or your own position), Solana money flow (net buys across Solana DEX pools, with a spike alert), Crowding (whether a move is led by leverage or spot), Crypto mood (a dot arc meter, small, medium and lock screen) and Stocks mood (breadth plus the average 24h move of the tokenized stocks the price Worker lists, small and medium).
 - **Live Activities and push:** island and lock screen views for every feed, the activity attributes and channels, and a push Worker that decides what changed and sends APNs updates. Remote push stays off until the APNs key is set; the islands update while the app runs.
-- **Notification cards:** followed assets and leverage, the red number and red island thresholds (10% and 25%), money flow spikes and crowding flips.
-- **Home edit:** movable Total, Positions and Market sections, tiles that jiggle, reorder, add and remove, and a Risk sort with red positions pinned to the top.
+- **Notifications:** pick one island (Off, Leverage odds, Money flow, Crowding, Crypto mood or Stocks mood) from a strip of previews, its options in one row under a live preview; an open position's island takes over while it is open. The red number and red island thresholds (10% and 25%), money flow spikes, crowding flips, and quiet hours on a 24 hour track snapping to 15 minutes.
+- **Home edit:** hold a tile, section header or position to edit (like the iPhone home screen); movable Total, Positions and Market sections, tiles that jiggle, reorder, add and remove, and a Risk sort with red positions pinned to the top. Market tiles: Leverage odds, Money flow, Crowding, Crypto mood, Stocks mood, BTC vol 30d, Breadth, Funding, Open interest and Your risk.
+- **Tile sheets:** every tile opens a sheet sized to its content with a one line definition, the live value in a sentence, a scale with both ends named, its switches and every input it is computed from.
 - **Prices Worker feeds:** `/v1/odds`, `/v1/flow`, `/v1/crowding`, `/v1/mood` and `/v1/pulse`.
+- **Background refresh:** while the app is closed, iOS wakes it about every 15 min or later to refresh the widgets and islands and send new market alerts, never the same one twice.
 - **Invites by address:** inviters and joiners show as a short wallet address, never a name or picture.
 
 ## How CoinGecko API is used
@@ -57,8 +59,8 @@ Every call is made by `0xio-x-prices`; the app never holds a key. With `MARKET_S
 
 | CoinGecko endpoint | Worker route | What the user sees |
 | --- | --- | --- |
-| `/simple/price` | `/v1/prices`, `/v1/odds` | Live prices on Trade, Home, Lend, Predict cards and the widgets |
-| `/coins/{id}/market_chart` | `/v1/chart`, `/v1/market` | Price charts (1D to 1Y) and the BTC 30 day volatility tile |
+| `/simple/price` | `/v1/prices`, `/v1/odds` | Live prices on Trade, Home, Lend, Predict cards and the widgets, Breadth and Stocks mood |
+| `/coins/{id}/market_chart` | `/v1/chart`, `/v1/market` | Price charts (1D to 1Y), the BTC 30 day volatility tile and its 30 day low, high and last close |
 | `/coins/{id}/ohlc/range` (hourly, 30 days) | `/v1/odds` | Daily volatility behind the Leverage odds island, widget and tile |
 | `/derivatives/underlyings` (falls back to `/derivatives`) | `/v1/odds`, `/v1/crowding`, `/v1/market` | Funding and open interest in the odds, the Crowding widget and island, and the funding and open interest tiles |
 | `/global` | `/v1/market`, `/v1/mood`, `/v1/pulse` | BTC dominance, today's Crypto mood and the global market cap |
@@ -71,7 +73,7 @@ Every call is made by `0xio-x-prices`; the app never holds a key. With `MARKET_S
 
 - **Wallet:** sign in with email, Apple or a passkey through Privy creates an embedded Solana wallet on the device. The app signs every transaction itself, and every cache and setting is scoped to the network and that address.
 - **On-chain data:** Money flow reads Solana DEX pools through the CoinGecko onchain API, so the widget and island show real buys and sells.
-- **Trading:** Perp, Predict and Lend run on test data in this build, marked with a Test tag, so testers can open positions without real money. No trade is sent on chain yet.
+- **Trading:** Predict trades on Solana through the pm-AMM program, read and sent through our keyless RPC Worker. Perp and Lend run on test data in this build, marked with a Test tag.
 
 ## Setup
 

@@ -46,6 +46,15 @@ enum AppConfig {
         #endif
     }
 
+    static var predict: PredictEndpoint? { PredictEndpoint(value("XRpcURL")) }
+
+    static func predictSource() -> (any PredictChainSource)? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-XPredictMock") { return MockPredictChain() }
+        #endif
+        return predict.map { PredictLiveSource(endpoint: $0, store: PredictConfigStore(suite: "")) }
+    }
+
     static var prices: PricesClient? { PricesClient(value("XPricesURL")) }
 
     static var signals: any SignalsSource {

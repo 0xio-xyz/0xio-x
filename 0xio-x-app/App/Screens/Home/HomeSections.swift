@@ -30,10 +30,15 @@ struct SectionBlock: View {
                 }
             }
             .frame(minHeight: 32)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.45) { if !edit { withAnimation(X.easeOut) { model.homeEditing = true } } }
+            .accessibilityAction(named: "Edit") { model.homeEditing = true }
             switch section {
             case .total: HomeTotal(compact: true)
             case .positions: PositionList(edit: edit)
-            case .market: HomeTiles()
+            case .market:
+                HomeTiles()
+                DataCredit().padding(.top, 8)
             }
         }
         .padding(.horizontal, edit ? 8 : 0)
@@ -94,7 +99,9 @@ struct PositionList: View {
         let ids = PositionRank.order(ranks, sort: st.positionSort, manual: st.positionOrder, pin: st.pinRed)
         let by = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
         if !ids.isEmpty {
-            ReorderStack(ids: ids, spacing: 0, enabled: edit && st.positionSort == .manual, mode: .handle, demoName: "positions", commit: { o in
+            ReorderStack(ids: ids, spacing: 0, enabled: edit, mode: .handle, demoName: "positions", began: {
+                if st.positionSort != .manual { model.signals.update { $0.positionOrder = ids; $0.positionSort = .manual } }
+            }, commit: { o in
                 model.signals.update { $0.positionOrder = o; $0.positionSort = .manual }
             }) { id, dragging, g in
                 if let l = by[id] { PositionLineRow(line: l, handle: g, lifted: dragging) }
@@ -137,5 +144,7 @@ struct PositionLineRow: View {
             .animation(DragFeel.glide, value: red)
         }
         .buttonStyle(RowPress())
+        .onLongPressGesture(minimumDuration: 0.45) { if !model.homeEditing { withAnimation(X.easeOut) { model.homeEditing = true } } }
+        .accessibilityAction(named: "Edit") { model.homeEditing = true }
     }
 }

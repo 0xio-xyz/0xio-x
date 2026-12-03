@@ -102,12 +102,14 @@ struct SheetHost: View {
         case .lend(let k, let s): LendSheet(side: k, symbol: s) { review = $0 }
         case .deposit(let s, let c): LendSheet(side: .deposit, symbol: s, collateral: c) { review = $0 }
         case .collateralPick(let s): CollateralPick(symbol: s)
-        case .cash: if AppConfig.onRampLive { CashForm { review = $0 } } else { CashSoon(title: "Add cash") }
+        case .cash: if AppConfig.onRampLive { CashForm { review = $0 } } else { AddCashTiles() }
+        case .cashSoon: CashSoon(title: "Cash")
         case .cashOut: if AppConfig.onRampLive { CashOutForm { review = $0 } } else { CashSoon(title: "Cash out") }
         case .shield(let k, let s): ShieldForm(initialKind: k, initialSymbol: s) { review = $0 }
         case .confirm(let a): SignFlow(action: a, showBack: false, back: {}, close: { model.sheet = nil })
         case .margin(let id): MarginSheet(positionID: id) { model.sheet = .confirm($0) }
-        case .predict(let m, let o): PredictBuyForm(market: m, initial: o) { review = $0 }
+        case .predict(let m, let o): PredictBuySheet(market: m, initial: o)
+        case .predictClaim(let m): PredictClaimSheet(market: m)
         }
     }
 }
@@ -116,12 +118,12 @@ struct CashSoon: View {
     let title: String
     var body: some View {
         VStack(spacing: 0) {
-            Text(title).font(.x(21, .heavy)).frame(maxWidth: .infinity, alignment: .leading).frame(height: 44).padding(.top, 22)
+            SheetTitle(text: title)
             VStack(spacing: 16) {
                 MarkView(size: 72)
                 Text("Coming soon").font(.x(20, .bold))
             }
-            .padding(.top, 28)
+            .padding(.top, 16)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)

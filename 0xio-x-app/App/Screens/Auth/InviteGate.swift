@@ -77,49 +77,6 @@ struct BusyButton: View {
     }
 }
 
-struct InviteKeypad: View {
-    let se: Bool
-    let k: CGFloat
-    let key: (String) -> Void
-    static let rows = ["ABCDEFGH", "JKMNPQRS", "TUVWXYZ<", "23456789"]
-
-    var body: some View {
-        let h: CGFloat = se ? (k > 1 ? 42 : 40) : 44 * k
-        VStack(spacing: se ? 7 : 9) {
-            ForEach(Self.rows, id: \.self) { row in
-                HStack(spacing: 5) {
-                    ForEach(Array(row), id: \.self) { ch in
-                        if ch == "<" {
-                            Button { key("del") } label: {
-                                XIcon(name: .delete, size: 20, color: X.ink).frame(maxWidth: 58).frame(height: h)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xBCBAB2)).shadow(color: .black.opacity(0.25), radius: 0, y: 1))
-                            }
-                            .buttonStyle(KeyPress())
-                            .accessibilityLabel("Delete")
-                        } else {
-                            Button { key(String(ch)) } label: {
-                                Text(String(ch)).font(.x(se ? 20 : 21 * k, .medium)).foregroundStyle(X.ink)
-                                    .frame(maxWidth: 46).frame(height: h)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xFBFAF6)).shadow(color: .black.opacity(0.25), radius: 0, y: 1))
-                            }
-                            .buttonStyle(KeyPress())
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.top, 8).padding(.horizontal, 4).padding(.bottom, se ? 6 : 0)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: 0xD4D2CA).ignoresSafeArea(edges: .bottom))
-    }
-}
-
-struct KeyPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.brightness(configuration.isPressed ? -0.06 : 0)
-    }
-}
-
 struct InviteEntry: View {
     @Environment(AppModel.self) private var model
     let session: AuthSession
@@ -132,6 +89,7 @@ struct InviteEntry: View {
     @State private var checking = false
     @State private var redeeming = false
     @State private var task: Task<Void, Never>?
+    @FocusState private var typing: Bool
 
     var valid: InvitePerson? { if case .valid(let p) = result { p } else { nil } }
     var bad: Bool { result.flatMap(InviteText.error) != nil && result != .offline && result != .limited }
@@ -140,6 +98,9 @@ struct InviteEntry: View {
         VStack(spacing: 0) {
             Text("Invite code").font(.x(22 * k, .heavy)).tracking(-0.4).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
             boxes.padding(.top, 18).padding(.horizontal, 24)
+                .background { field }
+                .contentShape(Rectangle())
+                .onTapGesture { typing = true }
             status.frame(height: 44 * k).padding(.horizontal, 24).padding(.top, 10)
             VStack(spacing: 6) {
                 BusyButton(title: "Continue", enabled: valid != nil, busy: redeeming, height: 54 * k) { go() }
@@ -151,8 +112,8 @@ struct InviteEntry: View {
             }
             .padding(.horizontal, 24).padding(.top, 8)
             Spacer(minLength: 8)
-            InviteKeypad(se: se, k: k, key: key)
         }
+        .onAppear { typing = true }
         .sensoryFeedback(.error, trigger: bad)
         .onDisappear { task?.cancel() }
         #if DEBUG
@@ -183,8 +144,7 @@ struct InviteEntry: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel("Invite code " + InviteCode.format(code))
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder var status: some View {
@@ -213,9 +173,17 @@ struct InviteEntry: View {
         }
     }
 
-    func key(_ k: String) {
-        guard !checking, !redeeming else { return }
-        if k == "del" { set(String(code.dropLast())) } else if code.count < InviteCode.length { set(code + k) } else if valid == nil { set(k) }
+    var field: some View {
+        TextField("", text: Binding(get: { code }, set: { typed in
+            let c = InviteCode.normalize(typed)
+            if c != code, !redeeming { set(c) }
+        }))
+        .keyboardType(.asciiCapable)
+        .textInputAutocapitalization(.characters)
+        .autocorrectionDisabled()
+        .focused($typing)
+        .opacity(0.01)
+        .accessibilityLabel("Invite code")
     }
 
     func set(_ c: String) {

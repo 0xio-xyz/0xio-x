@@ -70,6 +70,7 @@ struct PerpView: View {
                         VStack(spacing: 0) {
                             PerpBookP1(symbol: symbol, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
                             FundingP1(symbol: symbol, width: rightW, narrow: rightW < 150).padding(.top, 14)
+                            DataCredit().padding(.horizontal, 4).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(width: rightW)
                     }

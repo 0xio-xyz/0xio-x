@@ -14,6 +14,11 @@ struct HomeView: View {
                 Color.clear.frame(height: 130)
             }
             .padding(.horizontal, 20)
+            .background {
+                Color.clear.contentShape(Rectangle()).onTapGesture {
+                    if model.homeEditing { withAnimation(DragFeel.spring) { model.homeEditing = false; model.homeSettings = nil } }
+                }
+            }
             .background(ScrollFinder(driver: scroller))
             .environment(\.scrollDriver, scroller)
         }
@@ -31,21 +36,7 @@ struct HomeView: View {
         #endif
         #endif
         .sheet(item: $model.homeDetail) { t in
-            Group {
-                if let k = t.detail {
-                    TileSheet(kind: k) { route in
-                        model.homeDetail = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.sheet = route }
-                    }
-                } else {
-                    SignalTileSheet(tile: t)
-                }
-            }
-            .presentationDetents(t == .flow ? [.large] : [.medium])
-            .presentationDragIndicator(.hidden)
-            .presentationCornerRadius(38)
-            .presentationBackground(X.sheet)
-            .environment(model)
+            TileDetailSheet(tile: t, settings: model.signals.settings).environment(model)
         }
     }
 
@@ -62,10 +53,16 @@ struct HomeView: View {
             .pressable()
             .accessibilityLabel("Account")
             Spacer(minLength: 12)
-            Button { withAnimation(DragFeel.spring) { model.homeEditing.toggle(); model.homeSettings = nil } } label: {
-                Text(model.homeEditing ? "Done" : "Edit").font(.x(15, .bold)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
+            ZStack {
+                if model.homeEditing {
+                    Button { withAnimation(DragFeel.spring) { model.homeEditing = false; model.homeSettings = nil } } label: {
+                        Text("Done").font(.x(15, .bold)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
+                    }
+                    .buttonStyle(DepthPress(radius: 16, ink: true))
+                    .transition(.opacity)
+                }
             }
-            .buttonStyle(DepthPress(radius: 16, ink: true))
+            .frame(width: 72, height: 32)
             .sensoryFeedback(.impact(weight: .light), trigger: model.homeEditing)
             Button { model.sheet = .cash } label: {
                 HStack(spacing: 6) {

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import XKit
 
 enum DragFeel {
     static let spring = Animation.interpolatingSpring(mass: 1, stiffness: 380, damping: 39)
@@ -52,13 +53,14 @@ extension EnvironmentValues {
 
 enum DragHandleMode { case handle, longPress }
 
-struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
+struct ReorderStack<ID: Hashable & Sendable, Item: View, Footer: View>: View {
     let ids: [ID]
     var columns = 1
     var spacing: CGFloat = 10
     var enabled = true
     var mode: DragHandleMode = .longPress
     var demoName = ""
+    var began: (() -> Void)? = nil
     let commit: ([ID]) -> Void
     @ViewBuilder let item: (ID, Bool, AnyGesture<Void>?) -> Item
     @ViewBuilder var footer: () -> Footer
@@ -69,8 +71,8 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
     @State private var footerSize: CGSize = .zero
     @State private var width: CGFloat = 0
     @State private var origin: CGPoint = .zero
-    @State private var order: [ID]?
-    @State private var dragged: ID?
+    @State private var session = ReorderSession<ID>()
+    @GestureState private var touching = false
     @State private var lifted: ID?
     @State private var finger: CGPoint = .zero
     @State private var grab: CGSize = .zero
@@ -80,7 +82,8 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
     @State private var ticker: Task<Void, Never>?
     @State private var swaps = 0
 
-    var current: [ID] { order ?? ids }
+    var dragged: ID? { session.dragged }
+    var current: [ID] { session.active ? session.order : ids }
     var cell: CGFloat { columns > 1 ? (width - spacing * CGFloat(columns - 1)) / CGFloat(columns) : width }
 
     func height(_ id: ID) -> CGFloat { sizes[id]?.height ?? 0 }
@@ -143,7 +146,8 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
         }
         .animation(reduce ? DragFeel.fade : DragFeel.glide, value: ids)
         .sensoryFeedback(.selection, trigger: swaps)
-        .onDisappear { ticker?.cancel() }
+        .onChange(of: touching) { _, t in if !t { cancel() } }
+        .onDisappear { cancel(); ticker?.cancel() }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: DragDemo.note)) { n in
             guard let s = n.object as? DragDemo.Step, s.stack == demoName, s.index < ids.count else { return }
@@ -157,25 +161,29 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
     }
 
     func gesture(_ id: ID) -> AnyGesture<Void> {
-        let drag = DragGesture(minimumDistance: 0, coordinateSpace: .global)
         if mode == .handle {
-            return AnyGesture(drag.onChanged { v in changed(id, v.startLocation, v.location) }.onEnded { _ in ended(id) }.map { _ in () })
+            return AnyGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .updating($touching) { _, t, _ in t = true }
+                .onChanged { v in changed(id, v.startLocation, v.location) }
+                .onEnded { _ in ended(id) }
+                .map { _ in () })
         }
-        return AnyGesture(LongPressGesture(minimumDuration: 0.25).sequenced(before: drag)
+        return AnyGesture(LongPressGesture(minimumDuration: 0.25).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($touching) { v, t, _ in if case .second(true, _) = v { t = true } }
             .onChanged { v in if case .second(true, let d?) = v { changed(id, d.startLocation, d.location) } }
             .onEnded { _ in ended(id) }
             .map { _ in () })
     }
 
     func changed(_ id: ID, _ start: CGPoint, _ location: CGPoint) {
-        if dragged == nil {
-            guard let p = slots(current).pos[id] else { return }
-            order = ids
+        if !session.active {
+            guard let p = slots(ids).pos[id] else { return }
             grab = CGSize(width: start.x - origin.x - p.x, height: start.y - origin.y - p.y)
             finger = location
-            dragged = id
+            session.begin(id, in: ids)
             withAnimation(reduce ? DragFeel.fade : DragFeel.settle) { lifted = id }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            began?()
             startTicker()
             return
         }
@@ -190,24 +198,15 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
     }
 
     func reorder() {
-        guard let d = dragged, let cur = order else { return }
-        let l = slots(cur), p = free(l.pos)
-        var next = cur.filter { $0 != d }
-        if columns == 1 {
-            let mine = l.pos[d]?.y ?? 0, edge = p.y < mine ? p.y : p.y + height(d)
-            let lay = slots(cur).pos
-            let idx = next.filter { (lay[$0]?.y ?? 0) + height($0) / 2 < edge }.count
-            next.insert(d, at: idx)
-        } else {
-            let c = CGPoint(x: p.x + cell / 2, y: p.y + height(d) / 2)
-            let base = slots(ids).pos
-            let targets = ids.indices.map { i -> CGPoint in let q = base[ids[i]] ?? .zero; return CGPoint(x: q.x + cell / 2, y: q.y + height(d) / 2) }
-            let best = targets.indices.min { hypot(targets[$0].x - c.x, targets[$0].y - c.y) < hypot(targets[$1].x - c.x, targets[$1].y - c.y) } ?? 0
-            next.insert(d, at: min(best, next.count))
-        }
-        guard next != cur else { return }
+        guard session.active else { return }
+        let l = slots(current), p = free(l.pos)
+        let k = columns == 1
+            ? ReorderMath.row(others: session.others.map { Double(height($0)) }, spacing: Double(spacing), freeY: Double(p.y))
+            : ReorderMath.grid(count: current.count, columns: columns, cell: Double(cell), rowHeight: Double(current.map(height).max() ?? 0), spacing: Double(spacing), freeX: Double(p.x), freeY: Double(p.y))
+        var next = session
+        guard next.place(at: k) else { return }
         swaps += 1
-        withAnimation(reduce ? DragFeel.fade : DragFeel.spring) { order = next }
+        withAnimation(reduce ? DragFeel.fade : DragFeel.spring) { session = next }
     }
 
     func startTicker() {
@@ -227,24 +226,28 @@ struct ReorderStack<ID: Hashable, Item: View, Footer: View>: View {
         }
     }
 
+    func cancel() {
+        if let d = dragged { ended(d) }
+    }
+
     func ended(_ id: ID) {
-        guard dragged == id, let o = order else { return }
+        guard dragged == id else { return }
         ticker?.cancel()
-        let l = slots(o), from = free(l.pos), to = l.pos[id] ?? .zero
+        let l = slots(session.order), from = free(l.pos), to = l.pos[id] ?? .zero
         let dist = hypot(to.x - from.x, to.y - from.y)
         let along = dist > 0.5 ? (velocity.width * (to.x - from.x) + velocity.height * (to.y - from.y)) / dist : 0
         let v0 = dist > 0.5 ? along / dist : 0
+        var next = session
+        let o = next.end()
         withAnimation(reduce ? DragFeel.fade : DragFeel.release(v0)) {
-            dragged = nil
+            session = next
             tilt = 0
+            if let o, o != ids { commit(o) }
         }
         velocity = .zero
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduce ? 160 : 320))
-            withAnimation(DragFeel.settle) { if lifted == id { lifted = nil } }
-            guard dragged == nil else { return }
-            commit(o)
-            order = nil
+            withAnimation(DragFeel.settle) { if lifted == id, dragged != id { lifted = nil } }
         }
     }
 }
@@ -283,7 +286,7 @@ enum DragDemo {
 #endif
 
 extension ReorderStack where Footer == EmptyView {
-    init(ids: [ID], columns: Int = 1, spacing: CGFloat = 10, enabled: Bool = true, mode: DragHandleMode = .longPress, demoName: String = "", commit: @escaping ([ID]) -> Void, @ViewBuilder item: @escaping (ID, Bool, AnyGesture<Void>?) -> Item) {
-        self.init(ids: ids, columns: columns, spacing: spacing, enabled: enabled, mode: mode, demoName: demoName, commit: commit, item: item, footer: { EmptyView() })
+    init(ids: [ID], columns: Int = 1, spacing: CGFloat = 10, enabled: Bool = true, mode: DragHandleMode = .longPress, demoName: String = "", began: (() -> Void)? = nil, commit: @escaping ([ID]) -> Void, @ViewBuilder item: @escaping (ID, Bool, AnyGesture<Void>?) -> Item) {
+        self.init(ids: ids, columns: columns, spacing: spacing, enabled: enabled, mode: mode, demoName: demoName, began: began, commit: commit, item: item, footer: { EmptyView() })
     }
 }

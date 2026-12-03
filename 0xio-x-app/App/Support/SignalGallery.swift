@@ -55,6 +55,7 @@ enum SignalDemo {
 
 struct SignalGallery: View {
     let kind: String
+    @Environment(AppModel.self) private var model
     var body: some View {
         GeometryReader { g in
             ScrollView {
@@ -64,6 +65,7 @@ struct SignalGallery: View {
                     case "islands": islands(g.size.width)
                     case "islands-alerts": alerts(g.size.width)
                     case "mood": mood(g.size.width)
+                    case "stocks": stocks(g.size.width)
                     default: lock(g.size.width)
                     }
                 }
@@ -72,7 +74,7 @@ struct SignalGallery: View {
             }
             .scrollIndicators(.hidden)
         }
-        .background(kind == "widgets" || kind == "mood" ? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xD9D6CD), Color(hex: 0xBFBCB3)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(kind.hasPrefix("islands") ? X.paper : Color(hex: 0x1A1917)))
+        .background(kind == "widgets" || kind == "mood" || kind == "stocks" ? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xD9D6CD), Color(hex: 0xBFBCB3)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(kind.hasPrefix("islands") ? X.paper : Color(hex: 0x1A1917)))
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -108,7 +110,7 @@ struct SignalGallery: View {
         let z = sizes(width), b = SignalDemo.moodBoard
         HStack(spacing: z.m - 2 * z.s) {
             widget(z.s, z.s) { MoodWidgetBody(kind: .small, board: b) }
-            MoodTileCard(board: b).frame(width: z.s)
+            MoodTileCard(title: "Crypto mood", value: b?.value, start: b?.yesterday).frame(width: z.s)
         }
         widget(z.m, z.s) { MoodWidgetBody(kind: .medium, board: b) }
         HStack(spacing: 10) {
@@ -125,25 +127,41 @@ struct SignalGallery: View {
         .padding(.horizontal, 18).frame(width: width - 24, height: 64).background(Color.black, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
-    func compact<A: View, B: View>(_ hi: Bool = false, @ViewBuilder _ a: () -> A, @ViewBuilder _ b: () -> B) -> some View {
+    @ViewBuilder func stocks(_ width: CGFloat) -> some View {
+        let z = sizes(width), m = model.stocksMood
+        HStack(spacing: z.m - 2 * z.s) {
+            widget(z.s, z.s) { MoodWidgetBody(kind: .small, board: model.signals.mood) }
+            widget(z.s, z.s) { StocksWidgetBody(medium: false, mood: m) }
+        }
+        widget(z.m, z.s) { StocksWidgetBody(medium: true, mood: m) }
+        widget(z.m, z.s) { StocksWidgetBody(medium: true, mood: m, moves: true) }
+    }
+
+    func compact<A: View, B: View>(@ViewBuilder _ a: () -> A, @ViewBuilder _ b: () -> B) -> some View {
         HStack(spacing: 0) {
-            a().padding(.leading, 8)
-            Spacer(minLength: 100)
-            b().padding(.trailing, 10)
+            a().frame(width: 62, alignment: .leading).padding(.leading, 8)
+            Color(white: 0.16).frame(width: 126, height: 37)
+            b().frame(width: 62, alignment: .trailing).padding(.trailing, 8)
         }
         .frame(height: 37)
-        .fixedSize()
         .background(Color.black, in: Capsule())
     }
 
-    func expanded<T: View, B: View>(_ width: CGFloat, @ViewBuilder top: () -> T, @ViewBuilder bottom: () -> B) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    func limit<C: View>(_ c: C) -> some View {
+        c.frame(height: 160, alignment: .top)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.yellow).frame(height: 1) }
+    }
+
+    func expanded<T: View, B: View>(@ViewBuilder top: () -> T, @ViewBuilder bottom: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.clear.frame(height: 37)
             top()
             bottom()
         }
-        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 16)
-        .frame(width: width - 22, alignment: .leading)
+        .padding(.horizontal, 18).padding(.bottom, 14)
+        .frame(width: 371, height: 160, alignment: .top)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+        .overlay(alignment: .top) { Capsule().fill(Color(white: 0.16)).frame(width: 126, height: 37).padding(.top, 11) }
     }
 
     @ViewBuilder func islands(_ width: CGFloat) -> some View {
@@ -152,24 +170,16 @@ struct SignalGallery: View {
             if let s = SignalDemo.odds(f) {
                 let lv = OddsLevel(s.long.level)
                 HStack(spacing: 8) {
-                    compact { OddsCompactLeading(asset: "SOL", text: "\(f.leverage)x long") } _: { OddsCompactTrailing(odds: s.long.odds, level: lv) }
+                    compact { OddsCompactLeading(asset: "SOL", text: "\(f.leverage)x") } _: { OddsCompactTrailing(odds: s.long.odds, level: lv) }
                     OddsMinimal(level: lv).frame(width: 37, height: 37).background(Color.black, in: Circle())
                 }
             }
         }
-        ForEach(["lo", "hi"], id: \.self) { l in
+        ForEach(["lo", "md", "hi"], id: \.self) { l in
             let f = SignalDemo.follow(l)
             if let s = SignalDemo.odds(f) {
-                let lv = OddsLevel(s.long.level), a = OddsLink(asset: "SOL", leverage: f.leverage, side: .long)
-                expanded(width) {
-                    HStack { OddsHeader(asset: "SOL", tabs: true, link: a.tab) }
-                } bottom: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        OddsGrid(state: s, leverage: f.leverage, side: .long, thresholds: .standard, island: lv, link: a.cell)
-                        OddsFooter(asset: "SOL", state: s, leverage: f.leverage, side: .long, island: lv)
-                    }
-                    .padding(.horizontal, lv == .hi ? 12 : 0).padding(.vertical, lv == .hi ? 8 : 0)
-                    .background { if lv == .hi { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(S.red) } }
+                expanded { IslandTitle(key: "SOL", title: "Liq odds 24h") } bottom: {
+                    OddsIslandBody(asset: "SOL", state: s, leverage: f.leverage, side: .long, thresholds: .standard)
                 }
             }
         }
@@ -181,24 +191,31 @@ struct SignalGallery: View {
 
     @ViewBuilder func alerts(_ width: CGFloat) -> some View {
         ForEach(["md", "hi"], id: \.self) { l in
-            let r = SignalDemo.risk(l), lv = OddsLevel(r.level)
-            expanded(width) { PositionOddsHeader(symbol: "SOL", title: r.title) } bottom: {
-                PositionOddsBody(symbol: "SOL", s: r)
-                    .padding(.horizontal, lv == .hi ? 12 : 0).padding(.vertical, lv == .hi ? 8 : 0)
-                    .background { if lv == .hi { RoundedRectangle(cornerRadius: 24, style: .continuous).fill(S.red) } }
-            }
+            let r = SignalDemo.risk(l)
+            compact { OddsCompactLeading(asset: "SOL", text: "10x") } _: { OddsCompactTrailing(odds: r.odds ?? 0, level: OddsLevel(r.level)) }
+            expanded { IslandTitle(key: "SOL", title: r.title.replacingOccurrences(of: "-PERP", with: "")) } bottom: { PositionOddsBody(symbol: "SOL", s: r) }
         }
         let f = SignalDemo.flow, c = SignalDemo.crowd
-        compact { OddsCompactLeading(asset: f.mint, text: f.symbol) } _: { Text(FlowMath.short(f.netM15)).font(.system(size: 15, weight: .bold)).foregroundStyle(S.islandUp) }
-        expanded(width) { SignalTitle(key: f.mint, title: "SOL net buy spike") } bottom: { FlowAlertBody(s: f) }
-        compact { OddsCompactLeading(asset: "SOL", text: "Lev") } _: { Text("62").font(.system(size: 15, weight: .bold)).foregroundStyle(.white) }
-        expanded(width) { SignalTitle(key: "SOL", title: "SOL turned leverage-led") } bottom: { CrowdingAlertBody(s: c) }
+        let big = FlowState(symbol: "BRK.B", mint: f.mint, kind: "stock", direction: "out", spike: true, netM15: -1_250_000, netH1: -12_500_000, buyH1: 0, sellH1: 0, totalNetH1: -125_000_000, asOf: f.asOf)
+        ForEach([f, big], id: \.symbol) { x in
+            compact { OddsCompactLeading(asset: x.mint, text: x.symbol) } _: { Text(FlowMath.short(x.netM15)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(x.netM15 < 0 ? S.pink : S.islandUp).lineLimit(1).fixedSize() }
+            expanded { IslandTitle(key: x.mint, title: x.symbol + (x.netM15 < 0 ? " net sell spike" : " net buy spike")) } bottom: { FlowAlertBody(s: x) }
+        }
+        compact { OddsCompactLeading(asset: "SOL", text: "Lev") } _: { Text(String(c.score)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize() }
+        expanded { IslandTitle(key: "SOL", title: "SOL turned leverage-led") } bottom: { CrowdingAlertBody(s: c) }
+        let r = SignalDemo.risk("lo")
+        expanded {
+            HStack(spacing: 6) {
+                LiveTile(size: 20, radius: 5)
+                Text(r.title).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity).frame(height: 22)
+        } bottom: { ExpandedBottom(s: r, margin: URL(string: "oxiox://position/SOL")!) }
     }
 
     func banner<C: View>(_ width: CGFloat, red: Bool = false, @ViewBuilder _ c: () -> C) -> some View {
-        c().frame(width: width - 22, alignment: .leading)
-            .background(red ? S.red : S.banner, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(alignment: .topLeading) { Rectangle().fill(Color.yellow).frame(width: 4, height: 160).offset(x: -8) }
+        limit(c().frame(width: min(width - 22, 361), alignment: .leading)
+            .background(red ? S.red : S.banner, in: RoundedRectangle(cornerRadius: 24, style: .continuous)))
     }
 
     @ViewBuilder func lock(_ width: CGFloat) -> some View {
@@ -208,13 +225,16 @@ struct SignalGallery: View {
                 banner(width, red: OddsLevel(s.long.level) == .hi) { OddsBanner(a: OddsLink(asset: "SOL", leverage: f.leverage, side: .long), state: s, thresholds: .standard) }
             }
         }
-        let r = SignalDemo.risk("md")
-        banner(width) {
-            VStack(alignment: .leading, spacing: 8) {
-                PositionOddsHeader(symbol: "SOL", title: r.title)
-                PositionOddsBody(symbol: "SOL", s: r)
+        ForEach(["md", "hi"], id: \.self) { l in
+            let r = SignalDemo.risk(l)
+            banner(width, red: OddsLevel(r.level) == .hi) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SignalTitle(key: "SOL", title: r.title.replacingOccurrences(of: "-PERP", with: ""))
+                    PositionOddsBody(symbol: "SOL", s: r)
+                    LiveCredit(hi: OddsLevel(r.level) == .hi)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 14)
             }
-            .padding(.horizontal, 18).padding(.vertical, 14)
         }
         banner(width) {
             VStack(alignment: .leading, spacing: 8) {

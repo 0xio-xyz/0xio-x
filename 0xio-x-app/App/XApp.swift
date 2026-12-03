@@ -12,6 +12,7 @@ struct XApp: App {
                 .task {
                     #if DEBUG
                     Task { await DebugScene.probeIfAsked(model) }
+                    Task { await DebugScene.alertDemo(model) }
                     #endif
                     await model.start()
                     #if DEBUG
@@ -23,6 +24,11 @@ struct XApp: App {
         }
         .onChange(of: phase) { _, p in
             if p == .active { model.alerts.becameActive(); model.watchRisk() }
+            if p == .background { BackgroundRefresh.schedule() }
+        }
+        .backgroundTask(.appRefresh(BackgroundRefresh.id)) {
+            BackgroundRefresh.schedule()
+            await model.refreshInBackground()
         }
     }
 }

@@ -26,9 +26,12 @@ struct MainView: View {
                     case .lendPositions: LendPositionsView()
                     case .lendMarket(let s): LendMarketView(symbol: s)
                     case .predictMarket(let id): PredictMarketView(id: id)
+                    case .predictResult: PredictResultView()
+                    case .transferIn: TransferInView()
                     }
                 }
                 .background(X.paper.ignoresSafeArea())
+                .overlay(alignment: .top) { StatusBacking() }
                 .edgeSwipeBack { model.popNow() }
                 .zIndex(Double(i + 1))
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 40)), removal: .opacity.combined(with: .offset(x: 40))))
@@ -57,7 +60,7 @@ struct MainView: View {
         #endif
         .sheet(item: $model.sheet) { route in
             SheetHost(route: route)
-                .presentationDetents(route.isChooser ? [.height(360)] : route.isMargin ? [.height(250)] : route.isPick ? [.medium] : route.isCashSoon ? [.height(340)] : [.large])
+                .presentationDetents(route.isChooser ? [.height(360)] : route.isMargin ? [.height(250)] : route.isPick ? [.medium] : route.isPredict ? [.height(model.predictSheetHeight)] : route.isCashTiles ? [.height(UIScreen.main.bounds.height < 700 ? 222 : 240)] : route.isCashSoon ? [.height(340)] : [.large])
                 .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(38)
                 .presentationBackground(X.sheet)
@@ -66,11 +69,22 @@ struct MainView: View {
     }
 }
 
+struct StatusBacking: View {
+    var body: some View {
+        Color.clear.frame(height: 0).frame(maxWidth: .infinity)
+            .background(X.paper.ignoresSafeArea(edges: .top))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 extension SheetRoute {
     var isChooser: Bool { if case .chooser = self { true } else { false } }
     var isMargin: Bool { if case .margin = self { true } else { false } }
     var isPick: Bool { if case .collateralPick = self { true } else { false } }
-    var isCashSoon: Bool { !AppConfig.onRampLive && (self == .cash || self == .cashOut) }
+    var isCashSoon: Bool { self == .cashSoon || (!AppConfig.onRampLive && self == .cashOut) }
+    var isCashTiles: Bool { !AppConfig.onRampLive && self == .cash }
+    var isPredict: Bool { switch self { case .predict, .predictClaim: true; default: false } }
 }
 
 struct TabBar: View {

@@ -24,6 +24,7 @@ struct ProfileView: View {
         }
         .scrollIndicators(.hidden)
         .background(X.paper)
+        .overlay(alignment: .top) { StatusBacking() }
         #if DEBUG
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-XBottom") ? .bottom : .top)
         .onAppear { if DebugScene.arg("-XFilter") == "predictions" { filter = .predictions } }
@@ -35,7 +36,7 @@ struct ProfileView: View {
             let p = model.portfolio, px = model.prices
             let parts = BalancePart.split(p, prices: px, catalog: c)
             let rows = Urgency.rows(p, prices: px, catalog: c, lend: model.lendMarkets)
-            let preds = PredictRank.active(p.predictions, model.predictMarkets, model.now)
+            let preds = model.predict.positions(at: model.now)
             if parts.isEmpty && p.positions.isEmpty && p.borrowed.isEmpty && preds.isEmpty {
                 VStack(spacing: 22) {
                     MarkView(size: 64)
@@ -65,7 +66,7 @@ struct ProfileView: View {
                         }
                         if filter != .predictions && !rows.isEmpty { Card { ForEach(rows) { UrgentRow(row: $0) } }.padding(.bottom, preds.isEmpty ? 0 : 8) }
                         if filter != .perps && !preds.isEmpty {
-                            let due = PredictRank.collect(preds)
+                            let due = preds.filter(\.claimable).reduce(0) { $0 + PredictUnits.usdc($1.shares) }
                             if filter == .predictions && due > 0.005 {
                                 HStack(spacing: 10) {
                                     Text("To collect").font(.x(15, .semibold)).foregroundStyle(X.dim)
@@ -76,9 +77,7 @@ struct ProfileView: View {
                                 .background(InkShape(radius: 16))
                                 .padding(.bottom, 8)
                             }
-                            ForEach(preds, id: \.0.id) { pos, m in
-                                PredictPositionRow(position: pos, market: m, title: m.short, tapOpens: true).padding(.bottom, 8)
-                            }
+                            ForEach(preds) { PredictPositionRow(item: $0).padding(.bottom, 8) }
                         }
                     }
                     balance(p, px, c)

@@ -1,0 +1,103 @@
+# 0xio X rpc
+
+A Cloudflare Worker that proxies Solana JSON-RPC for the 0xio X iOS app. The provider URL, key included, lives only in the Worker; the app calls `/mainnet` or `/devnet` and never holds a key. Only the methods the app uses get through, with caps on batch, body, keys and transaction size.
+
+Bindings: a rate limit binding `IP_LIMIT`.
+
+## Install
+
+Node 22 or later and a Cloudflare account with Workers.
+
+```sh
+npm install
+npx wrangler dev
+```
+
+Secrets: `RPC_URL_MAINNET` and `RPC_URL_DEVNET`, in `.dev.vars` locally.
+
+The only package is `wrangler`, as a dev dependency. The Worker has no runtime dependencies.
+
+## Contribution
+
+1. Run locally with `npx wrangler dev` and the provider URLs in `.dev.vars`.
+2. Send `getLatestBlockhash` to `/devnet` and `/mainnet` and check both answer.
+3. Deploy with `npm run deploy`.
+4. Open `/health` on the deployed URL and check both networks are listed.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  App[0xio X app] -->|POST JSON-RPC| W[Worker]
+  W --> RL[Per IP limit]
+  W --> V[Allowlist and caps]
+  V -->|getProgramAccounts| C[Memory cache 15 s]
+  V -->|rest| U[Provider RPC per network]
+  C -->|miss| U
+```
+
+Every request is checked before anything goes upstream. A method outside the allowlist, a capped parameter over its cap or a program that is not allowed gets a JSON-RPC error in its slot and is never forwarded. The rest of a batch goes upstream in one call with an 8 s timeout. The upstream JSON is returned with status 200 and none of its headers; a network failure, a timeout or a body that is not JSON returns `502 {"error":"upstream"}`. Logs carry the network, method names, status and counts, never the provider URL.
+
+## Endpoints
+
+| Path | Method | Returns |
+| --- | --- | --- |
+| `/mainnet` | `POST` | JSON-RPC 2.0 answer from the mainnet provider |
+| `/devnet` | `POST` | JSON-RPC 2.0 answer from the devnet provider |
+| `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict; `503` when a value is missing or invalid |
+| `/v1/markets?network=mainnet` | `GET` | open Predict markets soonest first, `limit` (20, at most 50) and `cursor` to page; with `wallet`, `held` lists closed markets where it holds YES or NO; program list cached 15 s |
+| `/health` | `GET` | `{"status":"ok","networks":[...]}`, only networks with a configured provider |
+
+Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. A network without its secret answers `503`.
+
+### Requests
+
+| Rule | Limit | Over it |
+| --- | --- | --- |
+| Content type | `application/json` | `415` |
+| Body | 64 KB | `413`, before parsing |
+| Batch | 10 calls | `400` with JSON-RPC `-32600` |
+| Methods | `getAccountInfo`, `getMultipleAccounts`, `getProgramAccounts`, `getTokenAccountsByOwner`, `getBalance`, `getLatestBlockhash`, `simulateTransaction`, `sendTransaction`, `getSignatureStatuses` | JSON-RPC `-32601` `method not allowed` |
+| `getMultipleAccounts` | 100 keys | JSON-RPC `-32602` |
+| `getSignatureStatuses` | 256 signatures | JSON-RPC `-32602` |
+| `getProgramAccounts` | programs in `GPA_PROGRAMS` | JSON-RPC `-32602` |
+| `sendTransaction`, `simulateTransaction` | base58 or base64 (per `encoding`), at most 1232 bytes decoded | JSON-RPC `-32602` |
+| Per IP | 120 calls a minute (each batch call counts) | `429` with `Retry-After` |
+| `sendTransaction` per IP | 10 a minute | `429` with `Retry-After` |
+
+Responses carry `cache-control: no-store`. A `getProgramAccounts` result is kept 15 s per network and exact params in memory per isolate; errors are never cached. A request made only of those results carries `cache-control: private, max-age` with the seconds left.
+
+## Modules
+
+### `src/app.js`
+
+Routing, request checks, the getProgramAccounts cache and the upstream call. Upstream ids are replaced by the call's position and the client's ids are put back, so duplicate or null ids in a batch still map to the right answer.
+
+### `src/ratelimit.js`
+
+Per IP (`cf-connecting-ip`): a counter per isolate plus the Workers rate limit binding. sendTransaction has its own counter per isolate. Over the limit returns `429` with `Retry-After`.
+
+## Configuration
+
+| Name | Kind | Default | Purpose |
+| --- | --- | --- | --- |
+| `RPC_URL_MAINNET` | secret | none | mainnet provider URL (server only) |
+| `RPC_URL_DEVNET` | secret | none | devnet provider URL (server only) |
+| `GPA_PROGRAMS` | var | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | program ids allowed for getProgramAccounts, comma separated; empty allows none |
+| `PREDICT_PROGRAM` | var | the pm-AMM program id | served by `/v1/config`; a `_MAINNET` or `_DEVNET` suffix overrides one network |
+| `FEE_WALLET` | var | our fee wallet | owner of the USDC account that receives the app fee; same suffix rule |
+| `FEE_BPS` | var | `50` | app fee in basis points, 0 to 100; same suffix rule |
+| `RATE_LIMIT_PER_MINUTE` | var | `120` | per IP calls a minute in each isolate |
+| `SEND_PER_MINUTE` | var | `10` | per IP sendTransaction calls a minute in each isolate |
+| `IP_LIMIT` | rate limit binding | 120 per 60 s | per IP limit across isolates |
+
+## Secrets
+
+Locally the provider URLs go in `.dev.vars`; in production they are Cloudflare secrets. Set them from a pipe so the value never reaches the terminal or shell history:
+
+```sh
+<command that prints the URL> | tr -d '\n' | npx wrangler secret put RPC_URL_MAINNET
+<command that prints the URL> | tr -d '\n' | npx wrangler secret put RPC_URL_DEVNET
+```
+
+Never commit `.dev.vars` and never print a provider URL. `/health` reports which networks are configured, never the URL.

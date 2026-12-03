@@ -48,8 +48,8 @@
 		0A1000000000000000000131 /* Exceptions for "Live" folder in "0xio X" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				MarketTimeline.swift,
-				SignalWidgets.swift,
+				Market/MarketTimeline.swift,
+				Signals/SignalWidgets.swift,
 				XLiveBundle.swift,
 			);
 			target = 0A1000000000000000000061 /* 0xio X */;

@@ -53,7 +53,7 @@ All are `GET`, JSON and CORS open (`*`).
 | `/v1/risk/:symbol` | grade, score, label, tone, caps and advisory for the picked mint; `grade` is null when unscored | 10 min |
 | `/v1/logo/:mint` | the icon bytes (png, webp or jpeg, at most 256 KB) for a mint of a listed asset, else 404 | 1 day |
 | `/v1/logo/asset/:symbol` | the asset artwork for a listed symbol | 1 day |
-| `/v1/market` | BTC dominance, BTC 30 day realized volatility, perps funding and open interest for BTC, ETH and SOL | 60 s (volatility 10 min) |
+| `/v1/market` | BTC dominance, BTC 30 day realized volatility with the 30 day low, high and last daily close, perps funding and open interest for BTC, ETH and SOL | 60 s (volatility 10 min) |
 | `/v1/pulse` | Widget feed: global market cap and 24h change, fear and greed (CoinGecko), trending Solana pools, top movers and tokenized stock moves; `missing` names any part that could not load | 60 s |
 | `/v1/odds` | per BTC, ETH and SOL: price, daily sigma and 30 day annualized volatility, funding (OI weighted) and the 24h liquidation touch odds for 5x, 10x and 20x long and short; `leverage=2,50` picks other leverages (2 to 50, up to 8); with `asset`, `side`, `liq` (and optional `notional`) also `position` | price 30 s, funding 3 min, OHLC 1 h |
 | `/v1/flow` | Solana money flow: top tokens by 1h net buy (`inflows`), biggest `outflows`, xStocks (`stocks`) and `spikes` (`spike_usd` 25000, 50000, 100000 or 250000, default 50000), with buy, sell and net USD for m5, m15, h1, h6 and h24 | 60 s (pool list 10 min, xStock pools 30 min, xStock mints 1 day) |
@@ -83,11 +83,11 @@ The symbol map the app uses: the Tokens asset id, the CoinGecko ID used as fallb
 
 Variants flagged `compromised` or `blocked` are never picked. `ASSET_IDS` replaces the map without a code change (validated JSON); a `mint` there pins the variant. A symbol no source returns is omitted and listed under `missing`; no price is ever invented.
 
-### `src/tokens.js`
+### `src/sources/tokens.js`
 
 The Tokens API client (`x-api-key`). 429, 5xx and network errors retry up to 3 times with exponential backoff and jitter (250 ms, 500 ms, 1 s plus up to 150 ms); 400, 401, 403 and 404 never retry, and 401 or 403 pauses Tokens for 10 minutes. Fan-out is capped at 3 parallel calls. `/health` shows the last status, the last 429 and the current 429 streak.
 
-### `src/upstream.js`
+### `src/sources/upstream.js`
 
 Calls CoinGecko Pro with `x-cg-pro-api-key` while the key is set and not past `CG_PRO_KEY_EXPIRES` (end of that day, UTC). A 401 or 403 pauses Pro for 10 minutes. Any Pro failure falls back to the public API, which sends `x-cg-demo-api-key` when `CG_DEMO_API_KEY` is set. Logs carry tier, status and path only.
 
@@ -95,7 +95,7 @@ Calls CoinGecko Pro with `x-cg-pro-api-key` while the key is set and not past `C
 
 Validates and shapes upstream data. Tokens snapshots count only with `hasMarket`; a snapshot older than 10 minutes yields to CoinGecko and is kept only when CoinGecko fails. Risk reads a grade only when the mint was scored. CoinGecko: positive finite prices, ordered chart points, dominance between 0 and 100. Charts are downsampled to 200 points keeping both ends. Volatility is the sample standard deviation of 30 daily log returns, annualized with 365 days, the same formula the app uses. Perps funding is the open interest weighted mean of the latest rate per venue, in percent per funding interval as each venue reports it; venues not traded in the last hour, with no open interest or with a rate above 5 percent are skipped.
 
-### `src/odds.js`
+### `src/feeds/odds.js`
 
 Liquidation odds for the Leverage odds widget and island. Pure functions, kept byte for byte identical with the push Worker's copy so both compute the same numbers.
 
@@ -107,23 +107,23 @@ Liquidation odds for the Leverage odds widget and island. Pure functions, kept b
 
 Funding and open interest come from `/derivatives/underlyings` (aggregated per asset), with the per venue `/derivatives` tickers, open interest weighted, as fallback. The price is `/simple/price`, then the underlyings price.
 
-### `src/flow.js`
+### `src/feeds/flow.js`
 
 Solana money flow. The pool set is the top 60 Solana pools by 24h volume plus the top 2 pools of each xStock (mints read from `/coins/{id}` platforms, never written in the code); their buy and sell USD come from `/onchain/networks/solana/pools/multi` with `include_volume_breakdown=true`. Pools are merged per base token; stablecoins and pools under 100,000 USD of reserve are skipped (xStocks are always kept). A spike is a 15 minute net flow of at least 50,000 USD that is at least half of the 1h net flow, in either direction.
 
-### `src/crowding.js`
+### `src/feeds/crowding.js`
 
 Crowding. Score = `50 x min(1, OI change 24h / 10%) + 50 x min(1, |funding per 8h| / 0.03%)`. From 50 the move is `leverage_long` when the price is up over 24h and `leverage_short` when it is down; under 50 it is `spot`. The 24h OI change is CoinGecko's own; the Worker also keeps an OI snapshot every hour in KV (`crowding:oi:<symbol>`, 26 hours) and uses it when CoinGecko omits the change.
 
-### `src/cache.js`
+### `src/edge/cache.js`
 
 Memory per isolate, then the Cache API (only with `CACHE_API=on`), then KV for the last good value. A last good value is written only when it changed and the stored copy is older than `LAST_GOOD_EVERY_MIN` (240); the age is read from KV, so a new isolate does not write again. The Cache API has no effect on `workers.dev` and still costs a subrequest, so it stays off until the Worker has a custom domain.
 
-### `src/logo.js`
+### `src/sources/logo.js`
 
 Fetches an icon only from a URL the Tokens API returned for a listed asset, and only on `storage.googleapis.com/tokens-asset-logos-prd/` or `api.tokens.xyz/logos/`. It accepts png, webp and jpeg up to 256 KB (never SVG), keeps 64 icons in memory and the bytes in KV for 7 days, and remembers a miss for 10 minutes so a missing icon returns 404 fast. The app never contacts the logo hosts.
 
-### `src/ratelimit.js`
+### `src/edge/ratelimit.js`
 
 120 requests a minute per IP (`cf-connecting-ip`): a counter per isolate plus the Workers rate limit binding. Over the limit returns `429` with `Retry-After`.
 

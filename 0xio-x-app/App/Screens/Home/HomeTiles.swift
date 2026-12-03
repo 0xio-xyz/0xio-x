@@ -10,21 +10,6 @@ struct TileValue {
     var ready = true
 }
 
-extension HomeTile {
-    var detail: TileDetail? {
-        switch self {
-        case .mood: .mood
-        case .stocks: .stocks
-        case .vix: .vix
-        case .volatility: .volatility
-        case .breadth: .breadth
-        case .funding, .openInterest, .longShort, .liquidations: .perps
-        case .risk: .risk
-        case .odds, .flow, .crowding: nil
-        }
-    }
-}
-
 @MainActor
 enum TileValues {
     static func of(_ t: HomeTile, _ model: AppModel) -> TileValue {
@@ -46,10 +31,8 @@ enum TileValues {
             let v = g.mood?.value
             return TileValue(label: t.name, value: v.map(String.init) ?? " ", fraction: Double(v ?? 0) / 100, ready: v != nil)
         case .stocks:
-            return TileValue(label: t.name, value: "No reading", color: X.muted, fraction: 0)
-        case .vix:
-            let v = m.vix?.value.last
-            return TileValue(label: t.name, value: v.map { String(format: "%.2f", $0) } ?? " ", fraction: (v ?? 0) / 50, ready: v != nil)
+            let v = model.stocksMood?.score
+            return TileValue(label: t.name, value: v.map(String.init) ?? " ", fraction: Double(v ?? 0) / 100, ready: v != nil)
         case .volatility:
             let v = m.volatility?.value
             return TileValue(label: t.name, value: v.map { String(format: "%.1f%%", $0) } ?? " ", fraction: (v ?? 0) / 100, ready: v != nil)
@@ -62,12 +45,6 @@ enum TileValues {
         case .openInterest:
             let p = m.perps?.value
             return TileValue(label: t.name, value: p.map { short($0.openInterest) } ?? " ", fraction: p?.openInterestChange.map { 0.5 + $0 * 5 } ?? 0.5, ready: p != nil)
-        case .longShort:
-            let p = m.perps?.value, r = p?.longShort
-            return TileValue(label: t.name, value: r.map { String(format: "%.2f", $0) } ?? (p == nil ? " " : "None"), fraction: r.map { $0 / (1 + $0) } ?? 0, ready: p != nil)
-        case .liquidations:
-            let p = m.perps?.value, v = p?.liquidations
-            return TileValue(label: t.name, value: v.map(short) ?? (p == nil ? " " : "None"), fraction: nil, ready: p != nil)
         case .risk:
             let r = model.catalog.map { RiskScore.of(model.portfolio, prices: model.prices, catalog: $0, lend: model.lendMarkets) }
             return TileValue(label: t.name, value: r.map { String($0.score) } ?? " ", color: X.accent, fraction: Double(r?.score ?? 0) / 100, lit: X.accent, ready: r != nil)
@@ -109,7 +86,9 @@ struct HomeTiles: View {
         let i = model.signals.settings.tiles.firstIndex(of: t) ?? 0
         return Group {
             if t == .mood {
-                MoodTileCard(board: model.signals.mood, selected: edit && model.homeSettings == t)
+                MoodTileCard(title: t.name, value: model.signals.mood?.value, start: model.signals.mood?.yesterday, selected: edit && model.homeSettings == t)
+            } else if t == .stocks {
+                MoodTileCard(title: t.name, value: model.stocksMood?.score, start: 50, selected: edit && model.homeSettings == t)
             } else {
                 TileCard(v: TileValues.of(t, model), selected: edit && model.homeSettings == t)
             }
@@ -305,88 +284,18 @@ extension Array where Element == String {
     var sortedSOLFirst: [String] { sorted { $0 == "SOL" ? true : $1 == "SOL" ? false : $0 < $1 } }
 }
 
-struct SignalTileSheet: View {
-    let tile: HomeTile
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let g = model.signals, st = g.settings
-        VStack(alignment: .leading, spacing: 12) {
-            Text(tile.name).font(.x(22, .heavy)).frame(height: 28).padding(.top, 30)
-            switch tile {
-            case .odds:
-                SegPick(items: SignalChannel.assets.sortedSOLFirst, selected: st.oddsAsset, label: { $0 }) { v in model.signals.update { $0.oddsAsset = v } }
-                OddsTable(asset: st.oddsAsset, data: g.asset(st.oddsAsset), leverage: st.oddsLeverage, thresholds: st.thresholds)
-            case .flow:
-                FlowWidgetView(board: g.flow, window: st.flowWindow, scope: st.flowScope, rows: 8)
-            case .crowding:
-                CrowdingMediumView(assets: SignalChannel.assets.sortedSOLFirst, board: g.crowding)
-            default:
-                EmptyView()
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-    }
-}
-
-struct OddsTable: View {
-    let asset: String
-    let data: OddsAsset?
-    let leverage: Int
-    let thresholds: OddsThresholds
-
-    var body: some View {
-        let levs = Array(Set(OddsMath.leverages + [leverage])).sorted()
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Color.clear.frame(width: 36, height: 16)
-                Text("Long").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Short").frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .font(.x(13, .semibold)).foregroundStyle(X.muted)
-            ForEach(levs, id: \.self) { l in
-                HStack(spacing: 8) {
-                    Text("\(l)x").font(.x(14, .bold)).frame(width: 36, alignment: .leading)
-                    box(l, .long)
-                    box(l, .short)
-                }
-            }
-            HStack(spacing: 10) {
-                Text(asset).foregroundStyle(X.muted)
-                Text(data.map { Format.price($0.price) } ?? " ").font(.x(14, .bold)).tickColor(data?.price ?? 0)
-                Spacer(minLength: 6)
-                Text("Per $1K a day").foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
-                Text(data.map { SignalFormat.pays($0.fundingPerThousandDay(leverage: leverage, side: .long)) } ?? " ").font(.x(14, .bold)).fixedSize()
-            }
-            .font(.x(14)).monospacedDigit().lineLimit(1).frame(height: 20).padding(.top, 4)
-            Text("CoinGecko").font(.x(12, .semibold)).foregroundStyle(X.muted)
-        }
-        .foregroundStyle(X.ink)
-    }
-
-    func box(_ l: Int, _ s: Side) -> some View {
-        let r = data?.result(leverage: l, side: s, thresholds: thresholds), red = (r?.level ?? .lo) != .lo
-        return HStack(spacing: 8) {
-            Text(r.map { OddsMath.percent($0.odds) } ?? " ").font(.x(15, .bold)).monospacedDigit().foregroundStyle(red ? X.down : X.ink).fixedSize().frame(width: 52, alignment: .leading)
-            Cells(fraction: (r?.odds ?? 0) * 2, count: 6, on: red ? X.down : X.ink, height: 6)
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-        .background { if l == leverage { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(X.card) } }
-    }
-}
-
 struct MoodTileCard: View {
-    let board: MoodBoard?
+    let title: String
+    let value: Int?
+    let start: Int?
     var selected = false
     @State private var shown: Double?
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        let v = board?.value
+        let v = value
         VStack(alignment: .leading, spacing: 6) {
-            Text("Crypto mood").font(.x(13, .semibold)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1)
+            Text(title).font(.x(13, .semibold)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1)
             Spacer(minLength: 0)
             MoodArc(value: shown ?? Double(v ?? 0), dark: selected).frame(width: 76)
             MoodHead(value: v, size: 22, word: 13, dark: selected)
@@ -402,7 +311,7 @@ struct MoodTileCard: View {
             guard let new else { return }
             guard !reduce else { shown = Double(new); return }
             if shown == nil {
-                shown = Double(board?.yesterday ?? new)
+                shown = Double(start ?? new)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { withAnimation(MoodSpring.animation) { shown = Double(new) } }
             } else {
                 withAnimation(MoodSpring.animation) { shown = Double(new) }

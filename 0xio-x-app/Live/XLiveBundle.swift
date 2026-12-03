@@ -8,9 +8,11 @@ struct XLiveBundle: WidgetBundle {
         OddsLive()
         CrowdingLive()
         FlowLive()
+        ReadingLive()
         OddsWidget()
         FlowWidget()
         CrowdingWidget()
         MoodWidget()
+        StocksWidget()
     }
 }

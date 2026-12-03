@@ -3,7 +3,6 @@ import XKit
 
 struct NotificationsView: View {
     @Environment(AppModel.self) private var model
-    @State private var pickEnd = false
 
     var body: some View {
         let s = model.alerts.settings
@@ -50,13 +49,16 @@ struct NotificationsView: View {
                 }
                 .padding(.bottom, 22)
                 label("Quiet hours")
-                quiet(s)
+                QuietHours()
                 Color.clear.frame(height: 40)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
         }
         .scrollIndicators(.hidden)
+        #if DEBUG
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-XBottom") ? .bottom : .top)
+        #endif
         .background(X.paper)
         .sensoryFeedback(.selection, trigger: s)
     }
@@ -77,40 +79,6 @@ struct NotificationsView: View {
             if on && ink { InkShape(radius: 18) } else if on { RaisedShape(radius: 18, small: true) } else { WellShape(radius: 18) }
         }
         .contentShape(RoundedRectangle(cornerRadius: 18))
-    }
-
-    func quiet(_ s: AlertSettings) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Quiet").font(.x(16, .semibold))
-                Spacer()
-                Text(s.quietLabel).font(.x(16, .bold)).monospacedDigit()
-            }
-            HStack(spacing: 3) {
-                ForEach(0..<24, id: \.self) { h in
-                    Button {
-                        withAnimation(X.fade) { model.alerts.update { $0.pick(hour: h, end: pickEnd) } }
-                        pickEnd.toggle()
-                    } label: {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(h == s.quietStart || h == s.quietEnd ? X.accent : s.isQuiet(hour: h) ? X.ink : X.off)
-                            .frame(height: 22)
-                            .contentShape(Rectangle().inset(by: -6))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(format: "%02d:00", h))
-                }
-            }
-            HStack {
-                ForEach(["00", "06", "12", "18", "24"], id: \.self) { t in
-                    Text(t)
-                    if t != "24" { Spacer() }
-                }
-            }
-            .font(.x(12, .semibold)).foregroundStyle(X.muted)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .raised(18)
     }
 }
 

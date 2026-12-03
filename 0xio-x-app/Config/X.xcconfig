@@ -3,3 +3,4 @@
 #include? "Prices.xcconfig"
 #include? "Invites.xcconfig"
 #include? "Push.xcconfig"
+#include? "Rpc.xcconfig"

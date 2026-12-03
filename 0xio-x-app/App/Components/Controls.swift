@@ -227,3 +227,16 @@ struct BackButton: View {
         .accessibilityLabel("Back")
     }
 }
+
+struct DataCredit: View {
+    static let url = URL(string: "https://www.coingecko.com/en/api/?utm_source=0xio-x&utm_medium=referral")!
+    var body: some View {
+        Button { UIApplication.shared.open(Self.url) } label: {
+            Text("Data by CoinGecko API").font(.x(12, .semibold)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(height: 16, alignment: .leading)
+                .padding(.vertical, 14).contentShape(Rectangle()).padding(.vertical, -14)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
+    }
+}

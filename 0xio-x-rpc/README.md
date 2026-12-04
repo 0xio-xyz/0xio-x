@@ -44,11 +44,13 @@ Every request is checked before anything goes upstream. A method outside the all
 | --- | --- | --- |
 | `/mainnet` | `POST` | JSON-RPC 2.0 answer from the mainnet provider |
 | `/devnet` | `POST` | JSON-RPC 2.0 answer from the devnet provider |
-| `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict; `503` when a value is missing or invalid |
+| `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict, plus `world: {"program","authority","settlement_mint","blocked"}` on mainnet (then `private`); `503` when a value is missing or invalid |
 | `/v1/perp/book?network=mainnet&market=SOL-PERP` | `GET` | Velocity order book from the public DLOB server (`/l2`, 20 levels, AMM included), trimmed to `{"network","market","bids","asks","oracle","slot","ts"}`, cached 1 s; `503` on a network without `DLOB_URL` |
 | `/v1/perp/config?network=devnet` | `GET` | `{"network","program","builder","builder_fee_tenth_bps","blocked"}` for Velocity perps; `blocked` is true for a country in `PERP_BLOCKED_COUNTRIES` or no country; `503` when the network has no perp program or a value is invalid; `private, max-age=300` |
 | `/v1/lend?network=devnet` | `GET` | `{"network","program","referrer","markets":[{"address","reserves"}],"blocked"}` for Kamino Lend; reserves found by getProgramAccounts (Reserve size, market at offset 32, keys only), at most 64 a market, kept 5 min per isolate; `blocked` is true for a country in `LEND_BLOCKED_COUNTRIES` or no country; `503` without a program, a referrer or markets; `no-store` |
 | `/v1/markets?network=mainnet` | `GET` | Predict markets, `status` `open` (default, liquid and not ended), `awaiting` (ended, not resolved), `resolved` or `all`; `sort` `ending` (default, end time soonest first) or `new` (start time newest first); `limit` (20, at most 50) and `cursor` to page; each market carries `start_ts`, `yes_mint`, `no_mint`, `initial_price_bps`, `pool` and the `yes_supply` and `no_supply` of its mints; with `wallet`, `held` lists markets outside the filter where it holds YES or NO; program list cached 15 s |
+| `/v1/world/events`, `/markets`, `/event/{ticker}`, `/market/{ticker}`, `/market/{ticker}/orderbook`, `/market/{ticker}/percentage-history`, `/market/{ticker}/candlesticks`, `/positions?wallet=`, `/activity?wallet=`, `/categories`, `/tags`, `/search?q=` | `GET` | World metadata API (`https://api.world.xyz/api/v1/...`) with `x-api-key` added here; only listed query keys pass; events and search always nest markets, and list markets drop rules and metadata; series in `WORLD_BLOCKED_CATEGORIES` and titles with war words are removed, a single market or event of one is `404`; cached 2 s (order book), 10 s (wallet, private), 20 s (lists and markets), 60 s (history), 10 min (taxonomy and the series list); `451 {"error":"region"}` for a country in `WORLD_BLOCKED_COUNTRIES` or no country; `503` without the key or the series list |
+| `/v1/world/img/{path}` | `GET` | a cover image from `WORLD_IMAGE_HOST` (png, jpeg, webp, at most 4 MB), no key sent, cached a day |
 | `/health` | `GET` | `{"status":"ok","networks":[...]}`, only networks with a configured provider |
 
 Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. Pages served from `http://localhost` or `http://127.0.0.1` (the owner setup page) get CORS headers for their own origin; any other origin gets none. A network without its secret answers `503`.
@@ -101,6 +103,12 @@ Per IP (`cf-connecting-ip`): a counter per isolate plus the Workers rate limit b
 | `LEND_PROGRAM` | var | the Kamino Lend program id | served by `/v1/lend`; same suffix rule |
 | `LEND_MARKETS` | var | devnet: our test market; mainnet: Kamino main market | Kamino LendingMarket addresses, comma separated, at most 8; Lend stays off on a network without them; same suffix rule |
 | `LEND_BLOCKED_COUNTRIES` | var | `US,CU,IR,KP,SY,RU,BY` | ISO country codes refused new deposits and borrows, comma separated; empty means `US`; same suffix rule |
+| `WORLD_API_KEY` | secret | none | World API key (server only); World routes answer `503` without it |
+| `WORLD_PROGRAM`, `WORLD_AUTHORITY`, `WORLD_SETTLEMENT_MINT` | var | World program, market authority, CASH | served in `/v1/config` `world` for the app's on chain market check |
+| `WORLD_BLOCKED_COUNTRIES` | var | World's restricted list plus US territories | ISO codes refused every World route |
+| `WORLD_BLOCKED_CATEGORIES` | var | `politics` | World categories never served |
+| `WORLD_BLOCKED_WORDS` | var | war words | title words that hide an event or market |
+| `WORLD_IMAGE_HOST` | var | `m.world.xyz` | host of World covers |
 | `RATE_LIMIT_PER_MINUTE` | var | `120` | per IP calls a minute in each isolate |
 | `SEND_PER_MINUTE` | var | `10` | per IP sendTransaction calls a minute in each isolate |
 | `IP_LIMIT` | rate limit binding | 120 per 60 s | per IP limit across isolates |

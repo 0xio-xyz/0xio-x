@@ -14,6 +14,7 @@ enum Push: Equatable {
     case predictMarket(String)
     case predictResult
     case predictSearch
+    case worldMarket(String)
     case lendResult
     case transferIn
 }

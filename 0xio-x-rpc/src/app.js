@@ -1,4 +1,6 @@
+import pkg from '../package.json' with { type: 'json' };
 import { makeLimiter } from './ratelimit.js';
+import { createWorld } from './world.js';
 import { MARKET_SIZE, SORTS, STATUSES, b58encode, compact, decodeMarket, fromBase64, mintSupply, ordered, page, statusOf, tokenAmount } from './markets.js';
 
 export const NETWORKS = { mainnet: 'RPC_URL_MAINNET', devnet: 'RPC_URL_DEVNET' };
@@ -124,6 +126,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   );
   const gpa = new Map();
   const lendCache = new Map();
+  const world = createWorld({ env, fetchImpl, now, limiter, json });
 
   const urlOf = (name) => (typeof env?.[name] === 'string' && env[name].length > 0 ? env[name] : null);
   const backups = (net, continent) =>
@@ -498,7 +501,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
         if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
         const gate = await limiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
         if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
-        return json({ status: 'ok', networks: Object.keys(NETWORKS).filter(upstreamUrl) });
+        return json({ status: 'ok', version: pkg.version, networks: Object.keys(NETWORKS).filter(upstreamUrl) });
       }
       if (pathname === '/v1/config') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
@@ -508,7 +511,8 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
         if (!Object.hasOwn(NETWORKS, want)) return json({ error: 'unknown network' }, 400);
         const config = predictConfig(want);
         if (!config) return json({ error: 'unavailable' }, 503);
-        return json(config, 200, { 'cache-control': 'public, max-age=300' });
+        const w = want === 'mainnet' ? world.config(request.cf?.country ?? request.headers.get('cf-ipcountry')) : null;
+        return json(w ? { ...config, world: w } : config, 200, { 'cache-control': w ? 'private, max-age=300' : 'public, max-age=300' });
       }
       if (pathname === '/v1/lend') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
@@ -546,6 +550,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
         if (!Object.hasOwn(NETWORKS, want)) return json({ error: 'unknown network' }, 400);
         return await markets(url, want);
       }
+      if (pathname.startsWith('/v1/world/')) return await world.handle(request, pathname.slice('/v1/world'.length), request.cf?.country ?? request.headers.get('cf-ipcountry'));
       const net = pathname.slice(1);
       if (!Object.hasOwn(NETWORKS, net)) return json({ error: 'not found' }, 404);
       if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, { allow: 'POST, OPTIONS' });

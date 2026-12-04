@@ -5,7 +5,7 @@ struct PredictView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let p = model.predict, board = p.board(at: model.now)
+        let p = model.predict, board = p.board(at: model.now), world = p.world
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -18,17 +18,22 @@ struct PredictView: View {
                 }
                 .frame(height: 44)
                 .padding(.top, 12)
-                if !p.loaded {
+                if !p.loaded || !world.loaded {
                     ForEach(0..<3, id: \.self) { i in
                         RoundedRectangle(cornerRadius: X.r2, style: .continuous).fill(X.card).frame(height: i == 0 ? 360 : 92).opacity(0.6).padding(.top, i == 0 ? 14 : 12)
                     }
-                } else if p.failed && board.count == 0 {
+                } else if p.failed && board.count == 0 && !world.shown {
                     Text("Markets unavailable").font(.x(.title, .semibold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 170).padding(.top, 14)
                 } else {
-                    Group {
-                        if let h = board.hero { PredictCard(listed: h, dark: true) } else { PredictEmptyHero(lastEnded: board.lastEnded) }
+                    if world.shown {
+                        ForEach(Array(world.sections.enumerated()), id: \.element.id) { i, s in
+                            WorldSectionView(section: s).padding(.top, i == 0 ? 14 : 36).id(s.id)
+                        }
                     }
-                    .padding(.top, 14)
+                    Group {
+                        if let h = board.hero { PredictCard(listed: h, dark: true) } else if !world.shown { PredictEmptyHero(lastEnded: board.lastEnded) }
+                    }
+                    .padding(.top, world.shown ? 36 : 14)
                     PredictTiles(board: board).padding(.top, 12)
                     ForEach(board.sections) { s in
                         PredictSectionView(section: s).padding(.top, 36).id(s.topic.rawValue)

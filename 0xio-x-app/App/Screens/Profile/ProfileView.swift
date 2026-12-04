@@ -35,8 +35,8 @@ struct ProfileView: View {
             let p = model.plainPortfolio, px = model.prices
             let parts = BalancePart.split(p, prices: px, catalog: c, perps: model.perpsValue).filter { AppConfig.privacyEnabled || $0.kind != .private }
             let rows = Urgency.rows(p, prices: px, catalog: c, lending: model.lend.position, names: model.lendNames, quotes: model.perps.quotes)
-            let preds = model.predict.positions(at: model.now)
-            if parts.isEmpty && p.positions.isEmpty && model.lend.position.isEmpty && preds.isEmpty {
+            let preds = model.predict.positions(at: model.now), worlds = model.predict.world.positions
+            if parts.isEmpty && p.positions.isEmpty && model.lend.position.isEmpty && preds.isEmpty && worlds.isEmpty {
                 VStack(spacing: 22) {
                     MarkView(size: 64)
                         .frame(width: 112, height: 112)
@@ -57,13 +57,14 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     total(p, px, c)
                     split(parts)
-                    if !rows.isEmpty || !preds.isEmpty {
+                    if !rows.isEmpty || !preds.isEmpty || !worlds.isEmpty {
                         h2("Positions")
-                        if !preds.isEmpty {
+                        if !preds.isEmpty || !worlds.isEmpty {
                             Seg(items: [(PortfolioFilter.all, "All"), (.perps, "Perps"), (.predictions, "Predictions")], selection: $filter, height: 32, font: .x(.value, .semibold))
                                 .padding(.bottom, 10)
                         }
-                        if filter != .predictions && !rows.isEmpty { Card { ForEach(rows) { UrgentRow(row: $0) } }.padding(.bottom, preds.isEmpty ? 0 : 8) }
+                        if filter != .predictions && !rows.isEmpty { Card { ForEach(rows) { UrgentRow(row: $0) } }.padding(.bottom, preds.isEmpty && worlds.isEmpty ? 0 : 8) }
+                        if filter != .perps && !worlds.isEmpty { ForEach(worlds) { WorldPositionRow(position: $0).padding(.bottom, 8) } }
                         if filter != .perps && !preds.isEmpty {
                             let due = preds.filter(\.claimable).reduce(0) { $0 + PredictUnits.usdc($1.shares) }
                             if filter == .predictions && due > 0.005 {

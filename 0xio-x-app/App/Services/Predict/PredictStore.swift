@@ -68,6 +68,7 @@ struct PredictPricePath: Equatable {
 final class PredictStore {
     let source: (any PredictChainSource)?
     let auth: any AuthService
+    let world: WorldStore
     private(set) var scope: Scope?
     private(set) var markets: [PredictListed] = []
     private(set) var held: [PredictListed] = []
@@ -89,6 +90,7 @@ final class PredictStore {
     init(source: (any PredictChainSource)?, auth: any AuthService) {
         self.source = source
         self.auth = auth
+        world = WorldStore(source: AppConfig.predict.map { WorldLiveSource(endpoint: $0, store: WorldChainStore(suite: "")) })
     }
 
     var chain: String? { scope.flatMap(PredictNetwork.chain) }
@@ -125,11 +127,13 @@ final class PredictStore {
         draft = nil
         loaded = false
         failed = false
+        Task { await world.start(s) }
         await refresh()
     }
 
     func stop() {
         scope = nil
+        world.stop()
         markets = []
         held = []
         known = [:]
@@ -142,6 +146,7 @@ final class PredictStore {
     }
 
     func refresh() async {
+        if world.loaded { Task { await world.refresh() } }
         guard let s = scope, let chain, let source else { failed = true; loaded = true; return }
         async let cfg = try? source.config(chain)
         var page = try? await source.page(chain, wallet: s.address, cursor: nil, status: .all)

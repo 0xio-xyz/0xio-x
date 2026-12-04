@@ -34,6 +34,19 @@ enum DebugScene {
         case "spot": model.tab = .trade; model.pushes = [.perp(Self.arg("-XMkt") ?? "SOL")]
         case "review": model.tab = .trade; model.pushes = [.perp("SOL")]; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 5, type: .market, limit: nil))
         case "predict", "predict-empty": model.tab = .predict; await predictReady(model)
+        case "world-list", "world-profile":
+            await predictReady(model)
+            let tab: Tab = scene == "world-list" ? .predict : .profile
+            for _ in 0..<40 {
+                if model.tab != tab || !model.pushes.isEmpty { model.tab = tab; model.pushes = [] }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        case "world-market":
+            await predictReady(model)
+            for _ in 0..<40 {
+                if model.pushes != [.worldMarket(Self.arg("-XMkt") ?? "")] { model.tab = .predict; model.pushes = [.worldMarket(Self.arg("-XMkt") ?? "")] }
+                try? await Task.sleep(for: .seconds(1))
+            }
         case "predict-market", "predict-resolved":
             await predictReady(model)
             model.tab = .predict; model.pushes = [.predictMarket(predictID(scene == "predict-resolved" ? "res" : Self.arg("-XMkt") ?? "0"))]

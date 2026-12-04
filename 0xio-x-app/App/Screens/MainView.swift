@@ -29,6 +29,7 @@ struct MainView: View {
                     case .predictMarket(let id): PredictMarketView(id: id)
                     case .predictResult: PredictResultView()
                     case .predictSearch: PredictSearchView()
+                    case .worldMarket(let t): WorldMarketView(ticker: t)
                     case .lendResult: LendResultView()
                     case .transferIn: TransferInView()
                     }

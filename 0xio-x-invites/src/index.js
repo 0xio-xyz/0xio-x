@@ -192,6 +192,7 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === '/health') return request.method === 'GET' || request.method === 'HEAD' ? reply({ status: 'ok', version: pkg.version }) : reply({ status: 'method_not_allowed' }, 405, { allow: 'GET' });
+    if (path === '/v1/gate') return request.method === 'GET' || request.method === 'HEAD' ? reply({ required: env.INVITES_REQUIRED !== 'false' }, 200, { 'cache-control': 'public, max-age=60' }) : reply({ status: 'method_not_allowed' }, 405, { allow: 'GET' });
     const routes = { '/v1/redeem': 'POST', '/v1/check': 'POST', '/v1/me': 'GET', '/admin/root-codes': 'POST', '/admin/revoke': 'POST', '/admin/stats': 'GET' };
     if (path === '/v1/profile') return reply({ status: 'gone' }, 410);
     if (!routes[path]) return reply({ status: 'not_found' }, 404);

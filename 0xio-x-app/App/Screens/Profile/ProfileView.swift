@@ -422,7 +422,7 @@ struct AccountZone: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .raised(22)
-            if AppConfig.invitesRequired || model.inviteMe?.joined == true {
+            if model.invitesRequired || model.inviteMe?.joined == true {
                 label("Invites")
                 InvitesBlock(me: model.inviteMe)
             }

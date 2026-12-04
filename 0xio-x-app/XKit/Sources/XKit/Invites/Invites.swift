@@ -108,6 +108,11 @@ public protocol InviteService: Sendable {
     func check(_ code: String, token: String) async throws -> InviteCheck
     func redeem(_ code: String, address: String, token: String) async throws -> InviteCheck
     func me(token: String) async throws -> InviteMe
+    func gate() async -> Bool?
+}
+
+public extension InviteService {
+    func gate() async -> Bool? { nil }
 }
 
 public struct InvitesClient: InviteService {
@@ -166,6 +171,15 @@ public struct InvitesClient: InviteService {
         let (d, status) = try await request("/v1/me", token: token)
         guard status == 200 else { throw InviteError.offline }
         return try InviteParse.me(d)
+    }
+
+    public func gate() async -> Bool? {
+        guard let url = URL(string: "/v1/gate", relativeTo: base) else { return nil }
+        var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (d, status) = try? await send(r), status == 200,
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        return o["required"] as? Bool
     }
 }
 

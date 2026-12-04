@@ -287,9 +287,21 @@ final class AppModel {
         UserDefaults.standard.set(d, forKey: inviteKey(userID))
     }
 
+    static let gateKey = "x.invites.required"
+
+    var invitesRequired: Bool {
+        AppConfig.invitesRequired && (UserDefaults.standard.object(forKey: Self.gateKey) as? Bool ?? true)
+    }
+
+    func refreshGate() async {
+        if let required = await invites?.gate() { UserDefaults.standard.set(required, forKey: Self.gateKey) }
+    }
+
     func needsInvite(_ userID: String) async -> Bool {
         guard AppConfig.invitesRequired else { return false }
         if cachedInvites(userID)?.joined == true { return false }
+        await refreshGate()
+        guard invitesRequired else { return false }
         guard let svc = invites, let m = try? await authorized({ try await svc.me(token: $0) }) else { return true }
         storeInvites(m, userID)
         return !m.joined

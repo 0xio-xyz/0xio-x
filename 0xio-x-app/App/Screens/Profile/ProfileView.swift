@@ -203,10 +203,11 @@ struct ProfileSeg: View {
     @Binding var account: Bool
     var body: some View {
         GeometryReader { g in
+            let half = Geo.length(g.size.width - 6) / 2
             ZStack(alignment: .leading) {
                 InkShape(radius: 19)
-                    .frame(width: (g.size.width - 6) / 2)
-                    .offset(x: account ? (g.size.width - 6) / 2 : 0)
+                    .frame(width: half)
+                    .offset(x: account ? half : 0)
                 HStack(spacing: 0) {
                     item("Portfolio", on: !account) { account = false }
                     item("Account", on: account) { account = true }

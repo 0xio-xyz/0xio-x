@@ -1,4 +1,5 @@
 import SwiftUI
+import XKit
 
 struct DotBar: View {
     let label: String
@@ -25,7 +26,7 @@ struct DotBar: View {
             }
             .frame(height: 26)
             GeometryReader { g in
-                let n = quads ?? max(4, Int((g.size.width + 2) / Self.pitch))
+                let n = quads ?? max(4, Geo.columns(width: g.size.width, cell: Self.pitch - 2, gap: 2))
                 QuadRow(lit: Int((min(1, max(0, fraction)) * Double(n * 4)).rounded()), quads: n, color: color)
                     .padding(.vertical, 7)
                     .frame(width: g.size.width, alignment: .leading)
@@ -41,7 +42,7 @@ struct DotBar: View {
             }
             .frame(height: 21)
             GeometryReader { g in
-                let w = CGFloat(quads ?? max(4, Int((g.size.width + 2) / Self.pitch))) * Self.pitch - 2
+                let w = CGFloat(quads ?? max(4, Geo.columns(width: g.size.width, cell: Self.pitch - 2, gap: 2))) * Self.pitch - 2
                 ZStack(alignment: .leading) {
                     HStack {
                         Text(ends.0)
@@ -50,7 +51,7 @@ struct DotBar: View {
                     }
                     .frame(width: w)
                     ForEach(stops, id: \.self) { s in
-                        Text("\(Int((s * 100).rounded()))%").fixedSize().position(x: w * s, y: 8)
+                        Text("\(Int((Geo.unit(s) * 100).rounded()))%").fixedSize().position(x: Geo.share(s, of: w), y: 8)
                     }
                 }
             }

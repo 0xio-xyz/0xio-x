@@ -237,7 +237,7 @@ struct PredictCard: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(dark ? X.paper.opacity(0.16) : X.off)
-                    Capsule().fill(dark ? X.paper : X.ink).frame(width: g.size.width * market.chance(at: t))
+                    Capsule().fill(dark ? X.paper : X.ink).frame(width: Geo.share(market.chance(at: t), of: g.size.width))
                 }
             }
             .frame(height: 4).padding(.top, 4)

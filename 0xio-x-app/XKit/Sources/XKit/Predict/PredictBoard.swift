@@ -118,7 +118,10 @@ public struct PredictCover: Sendable, Equatable {
         }
     }
 
-    public static func columns(width: Double, height: Double) -> Int { max(rows, Int((width / (height / Double(rows))).rounded())) }
+    public static func columns(width: Double, height: Double) -> Int {
+        let v = Geo.length(width) / (Geo.length(height) / Double(rows))
+        return v.isFinite ? max(rows, min(1024, Int(v.rounded()))) : rows
+    }
 
     public func role(column c: Int, row r: Int, columns: Int) -> Role {
         let ox = columns > Self.rows ? Double(columns - 9) : 7, ccx = ox + cx, ccy = 7 + cy

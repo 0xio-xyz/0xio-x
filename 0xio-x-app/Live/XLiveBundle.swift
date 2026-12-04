@@ -5,6 +5,9 @@ import WidgetKit
 struct XLiveBundle: WidgetBundle {
     var body: some Widget {
         PositionLive()
+        LendActivityLive()
+        KeeperLive()
+        PredictActivityLive()
         OddsLive()
         CrowdingLive()
         FlowLive()
@@ -14,5 +17,8 @@ struct XLiveBundle: WidgetBundle {
         CrowdingWidget()
         MoodWidget()
         StocksWidget()
+        LendWidget()
+        PerpWidget()
+        PredictWidget()
     }
 }

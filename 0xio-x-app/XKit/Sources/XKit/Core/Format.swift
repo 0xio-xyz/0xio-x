@@ -30,6 +30,18 @@ public enum Format {
 
     public static func rate(_ x: Double) -> String { abs(x * 100) < 0.05 ? "0%" : String(format: "%.1f", x * 100) + "%" }
 
+    public static func apy(_ x: Double, digits: Int = 2) -> String {
+        abs(x * 100) < 0.5 * pow(10, Double(-digits)) ? "0%" : (x < 0 ? "-" : "") + String(format: "%.\(digits)f", abs(x * 100)) + "%"
+    }
+
+    public static func usdShort(_ n: Double) -> String {
+        let a = abs(n)
+        if a >= 1e9 { return "$" + group(n / 1e9, digits: 2) + "B" }
+        if a >= 1e6 { return "$" + group(n / 1e6, digits: 1) + "M" }
+        if a >= 1e3 { return "$" + group(n / 1e3, digits: 1) + "K" }
+        return usd(n, digits: 0)
+    }
+
     public static func funding(_ r: Double) -> String { abs(r * 100) < 0.00005 ? "0%" : (r < 0 ? "-" : "") + String(format: "%.4f", abs(r * 100)) + "%" }
 
     public static func quantity(_ q: Double, digits: Int) -> String {

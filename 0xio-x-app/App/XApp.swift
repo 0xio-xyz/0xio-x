@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct XApp: App {
+    @UIApplicationDelegateAdaptor(XAppDelegate.self) private var delegate
     @State private var model = AppModel.live()
     @Environment(\.scenePhase) private var phase
 

@@ -303,6 +303,13 @@ public extension Catalog {
     }
 }
 
+public enum MarketVolume {
+    public static func total(_ quotes: [String: LiveQuote], symbols: [String]) -> Double? {
+        let v = Set(symbols).compactMap { quotes[$0]?.volume }.filter { $0.isFinite && $0 > 0 }
+        return v.isEmpty ? nil : v.reduce(0, +)
+    }
+}
+
 public actor LiveCache {
     var charts: [String: LiveChart] = [:]
     public init() {}

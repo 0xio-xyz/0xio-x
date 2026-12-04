@@ -1,18 +1,5 @@
 import Foundation
 
-public enum VolumeStrip {
-    public static func hourly(seed: Int, hours: Int = 24) -> [Double] {
-        var r = Mulberry32(seed: seed)
-        var out: [Double] = []
-        var v = 0.5
-        for i in 0..<hours {
-            v = max(0.15, min(1, v * 0.7 + 0.3 * (0.35 + r.next() * 0.65) + (i > hours * 2 / 3 ? 0.05 : 0)))
-            out.append(v)
-        }
-        return out
-    }
-}
-
 public enum HistoryRange: Int, CaseIterable, Sendable {
     case day, week, month, year, all
     public var label: String { ["1D", "1W", "1M", "1Y", "All"][rawValue] }

@@ -223,7 +223,7 @@ struct TilePage: View {
         case .odds:
             let k = st.oddsAsset, a = model.signals.asset(k), r = oddsResult, p = r?.odds ?? 0
             let price = a?.price ?? 0, liq = r?.liq ?? 0
-            let pc = r == nil ? " " : p * 100 < 1 ? "<1%" : "\(Int((p * 100).rounded()))%"
+            let pc = r == nil ? " " : p * 100 < 1 ? "<1%" : Format.apy(p, digits: 0)
             return SheetPageModel(title: "Leverage odds", definition: "Chance a leveraged position is liquidated in a day.", value: pc,
                                   label: "chance \(k) hits liquidation in 24h at \(pick.leverage)x \(pick.side.rawValue)",
                                   columns: [SheetColumn(trailing: false), SheetColumn(width: 112)], head: nil,
@@ -430,7 +430,7 @@ struct DotMeter: View {
         }
         .accessibilityElement()
         .accessibilityLabel(ends.first.map { $0 + " to " + (ends.last ?? "") } ?? "")
-        .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
+        .accessibilityValue("\(Int((Geo.unit(fraction) * 100).rounded())) percent")
     }
 }
 

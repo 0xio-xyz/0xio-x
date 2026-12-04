@@ -102,6 +102,7 @@ struct SheetHost: View {
         case .lend(let k, let s): LendSheet(side: k, key: s)
         case .deposit(let s, _): LendSheet(side: .deposit, key: s)
         case .collateralPick(let s): CollateralPick(key: s)
+        case .lendInfo(let s): LendMarketSheet(key: s)
         case .cash: if AppConfig.onRampLive { CashForm { review = $0 } } else { AddCashTiles() }
         case .cashSoon: CashSoon(title: "Cash")
         case .cashOut: if AppConfig.onRampLive { CashOutForm { review = $0 } } else { CashSoon(title: "Cash out") }

@@ -139,8 +139,8 @@ struct ReorderStack<ID: Hashable & Sendable, Item: View, Footer: View>: View {
                 .offset(x: l.footer.x, y: l.footer.y)
         }
         .frame(maxWidth: .infinity, minHeight: l.total, maxHeight: l.total, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in width = w.isFinite ? max(0, w) : 0 }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { r in
-            width = r.width
             origin = r.origin
             if dragged != nil { reorder() }
         }

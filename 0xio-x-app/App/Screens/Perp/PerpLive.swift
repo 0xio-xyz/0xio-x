@@ -76,12 +76,12 @@ struct VelocityAccountTile: View {
             .raised(18)
             VStack(spacing: 0) {
                 kv("In wallet", Format.usd(store.wallet) + " USDT")
-                kv("Margin ratio", ratio.map { "\(Int(($0 * 100).rounded()))%" } ?? "None")
+                kv("Margin ratio", ratio.map { Format.apy($0, digits: 0) } ?? "None")
                 kv("To liquidation", near.map { String(format: "%.1f%%", $0 * 100) } ?? "None")
                 HStack(spacing: 8) {
                     Text("Margin used").font(.x(14)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 2) { ForEach(0..<18, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < f * 18 ? X.ink : X.off).frame(width: 6, height: 6) } }
-                    Text("\(Int((f * 100).rounded()))%").font(.x(14, .medium)).monospacedDigit()
+                    Text(Format.apy(f, digits: 0)).font(.x(14, .medium)).monospacedDigit()
                 }
                 .frame(height: 30)
             }

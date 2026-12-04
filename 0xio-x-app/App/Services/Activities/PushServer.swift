@@ -10,6 +10,10 @@ protocol PushTokenSink {
     func unregisterMarket(_ f: OddsFollow) async
     func unregisterAll() async
     func channel(_ name: String) async -> String?
+    var target: PushTarget? { get }
+    func registerLive(_ body: Data) async
+    func unregisterLive(kind: String, scope: Scope) async
+    func unregisterRaw(_ body: Data) async
 }
 
 struct NoPushServer: PushTokenSink {
@@ -20,6 +24,10 @@ struct NoPushServer: PushTokenSink {
     func unregisterMarket(_ f: OddsFollow) async {}
     func unregisterAll() async {}
     func channel(_ name: String) async -> String? { nil }
+    var target: PushTarget? { nil }
+    func registerLive(_ body: Data) async {}
+    func unregisterLive(kind: String, scope: Scope) async {}
+    func unregisterRaw(_ body: Data) async {}
 }
 
 enum DeviceID {
@@ -45,7 +53,8 @@ enum DeviceID {
 final class PushServer: PushTokenSink {
     let base: URL
     let auth: any AuthService
-    let target: PushTarget
+    let push: PushTarget
+    var target: PushTarget? { push }
     private var channels: PushChannels?
 
     init?(_ s: String, auth: any AuthService) {
@@ -57,8 +66,8 @@ final class PushServer: PushTokenSink {
         #else
         let env = "production"
         #endif
-        target = PushTarget(device: DeviceID.value, bundle: Bundle.main.bundleIdentifier ?? "", env: env)
-        channels = UserDefaults.standard.data(forKey: PushChannels.key(bundle: target.bundle, env: target.env)).flatMap { try? PushChannels.parse($0) }
+        push = PushTarget(device: DeviceID.value, bundle: Bundle.main.bundleIdentifier ?? "", env: env)
+        channels = UserDefaults.standard.data(forKey: PushChannels.key(bundle: push.bundle, env: push.env)).flatMap { try? PushChannels.parse($0) }
     }
 
     var live: Bool { true }
@@ -77,21 +86,26 @@ final class PushServer: PushTokenSink {
         }
     }
 
-    func register(_ r: PositionRegistration) async { await post("/v1/register", PushBody.register(r, target)) }
-    func unregister(scope: Scope, position: String?) async { await post("/v1/unregister", PushBody.unregisterPosition(scope: scope, position: position, device: target.device)) }
+    func register(_ r: PositionRegistration) async { await post("/v1/register", PushBody.register(r, push)) }
+    func unregister(scope: Scope, position: String?) async { await post("/v1/unregister", PushBody.unregisterPosition(scope: scope, position: position, device: push.device)) }
     func registerMarket(_ f: OddsFollow, startToken: Data) async {
-        await post("/v1/register", PushBody.market(asset: f.asset, leverage: f.leverage, side: f.side, startToken: startToken, target))
+        await post("/v1/register", PushBody.market(asset: f.asset, leverage: f.leverage, side: f.side, startToken: startToken, push))
     }
-    func unregisterMarket(_ f: OddsFollow) async { await post("/v1/unregister", PushBody.unregisterMarket(asset: f.asset, leverage: f.leverage, side: f.side, device: target.device)) }
-    func unregisterAll() async { await post("/v1/unregister", PushBody.unregisterAll(device: target.device)) }
+    func unregisterMarket(_ f: OddsFollow) async { await post("/v1/unregister", PushBody.unregisterMarket(asset: f.asset, leverage: f.leverage, side: f.side, device: push.device)) }
+    func registerLive(_ body: Data) async { await post("/v1/register", body) }
+    func unregisterLive(kind: String, scope: Scope) async {
+        await post("/v1/unregister", PushBody.unregisterLive(kind: kind, scope: scope, device: push.device))
+    }
+    func unregisterRaw(_ body: Data) async { await post("/v1/unregister", body) }
+    func unregisterAll() async { await post("/v1/unregister", PushBody.unregisterAll(device: push.device)) }
 
     func channel(_ name: String) async -> String? {
         if channels == nil {
             var c = URLComponents(url: base.appendingPathComponent("v1/channels"), resolvingAgainstBaseURL: true)
-            c?.queryItems = [URLQueryItem(name: "bundle", value: target.bundle), URLQueryItem(name: "env", value: target.env)]
+            c?.queryItems = [URLQueryItem(name: "bundle", value: push.bundle), URLQueryItem(name: "env", value: push.env)]
             if let u = c?.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, let p = try? PushChannels.parse(d) {
                 channels = p
-                UserDefaults.standard.set(d, forKey: PushChannels.key(bundle: target.bundle, env: target.env))
+                UserDefaults.standard.set(d, forKey: PushChannels.key(bundle: push.bundle, env: push.env))
             }
         }
         return channels?[name]

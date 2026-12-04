@@ -83,31 +83,16 @@ struct ModeSwitch: View {
 struct VolumeCard: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let base = VolumeStrip.hourly(seed: 41)
-        let live = base.enumerated().map { i, v in i == base.count - 1 ? v * (0.85 + 0.3 * Double(model.tick % 7) / 7) : v }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("24h volume").font(.x(16, .bold))
-                Spacer()
-                Rolling(text: "$" + Format.group(MockVolume.total(tick: model.tick) / 1e6, digits: 1) + "M", font: .x(16, .bold))
-            }
-            GeometryReader { g in
-                let cw = (g.size.width - 3 * CGFloat(live.count - 1)) / CGFloat(live.count)
-                DotColumnsView(series: live, rows: 6, lit: .ink, cellW: max(2, cw), cellH: 5, gapX: 3, gapY: 2)
-            }
-            .frame(height: 6 * 7 - 2)
-            HStack {
-                ForEach(["24h ago", "16h", "8h", "Now"], id: \.self) { Text($0).frame(maxWidth: .infinity, alignment: $0 == "24h ago" ? .leading : $0 == "Now" ? .trailing : .center) }
-            }
-            .font(.x(11, .semibold)).foregroundStyle(X.muted)
+        let total = MarketVolume.total(model.livePrices?.quotes ?? [:], symbols: model.catalog?.assets.map(\.symbol) ?? [])
+        HStack {
+            Text("24h volume").font(.x(16, .bold))
+            Spacer()
+            Rolling(text: total.map(Format.usdShort) ?? " ", font: .x(16, .bold))
         }
+        .frame(height: 24)
         .padding(16)
         .raised(X.r1)
     }
-}
-
-enum MockVolume {
-    static func total(tick: Int) -> Double { MockMarketProvider.volume24h + Double(tick) * 12_500 }
 }
 
 struct MoverTile: View {

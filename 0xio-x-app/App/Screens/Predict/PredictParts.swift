@@ -64,44 +64,6 @@ enum PredictFormat {
     static func price(_ v: Double) -> String { Format.usd(v, digits: Format.priceDigits(v)) }
 }
 
-extension PredictCover.HSL {
-    var color: Color {
-        let l = self.l, s = self.s
-        let v = l + s * min(l, 1 - l)
-        return Color(hue: h / 360, saturation: v == 0 ? 0 : 2 * (1 - l / v), brightness: v)
-    }
-}
-
-struct CoverArt: View {
-    let seed: String
-    var width: CGFloat
-    var height: CGFloat
-    var radius: CGFloat = 0
-    var round = false
-
-    var body: some View {
-        let art = PredictCover(seed: seed)
-        Canvas { ctx, size in
-            let rows = PredictCover.rows, cell = size.height / CGFloat(rows)
-            let cols = PredictCover.columns(width: Double(size.width), height: Double(size.height))
-            let shift = (CGFloat(cols) * cell - size.width) / 2
-            let roles = art.roles(columns: cols)
-            let fills = [PredictCover.Role.field, .main, .inner, .dot].reduce(into: [Character: Color]()) { $0[$1.rawValue] = art.color($1).color }
-            for r in 0..<rows {
-                for c in 0..<cols {
-                    let rect = CGRect(x: CGFloat(c) * cell + cell * 0.14 - shift, y: CGFloat(r) * cell + cell * 0.14, width: cell * 0.72, height: cell * 0.72)
-                    guard rect.maxX > 0, rect.minX < size.width else { continue }
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: cell * 0.2), with: .color(fills[roles[r][c].rawValue] ?? .clear))
-                }
-            }
-        }
-        .frame(width: width, height: height)
-        .background(art.ground.color)
-        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
-        .accessibilityHidden(true)
-    }
-}
-
 struct FlexCover: View {
     let seed: String
     var radius: CGFloat = 0
@@ -263,6 +225,23 @@ struct PredictWhen: View {
     }
 }
 
+struct SplitKeys: Layout {
+    let price: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 320
+        let h = proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? 44
+        return CGSize(width: Geo.length(w), height: Geo.length(h))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2, bounds.minX.isFinite, bounds.minY.isFinite else { return }
+        let w = Geo.length(bounds.width - 6), h = Geo.length(bounds.height), yes = Geo.split(width: w, price: price, side: 96)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: yes, height: h))
+        subviews[1].place(at: CGPoint(x: bounds.minX + yes + 6, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: Geo.length(w - yes), height: h))
+    }
+}
+
 struct YesNoKeys: View {
     let market: ChainMarket
     let price: Double
@@ -271,13 +250,9 @@ struct YesNoKeys: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        GeometryReader { g in
-            let w = g.size.width - 6, a = price + 0.6, b = 1.6 - price
-            let yes = min(max(w * a / (a + b), 96), w - 96)
-            HStack(spacing: 6) {
-                key(.yes).frame(width: yes)
-                key(.no).frame(width: w - yes)
-            }
+        SplitKeys(price: price) {
+            key(.yes)
+            key(.no)
         }
         .frame(height: height)
         .animation(X.easeOut, value: price)

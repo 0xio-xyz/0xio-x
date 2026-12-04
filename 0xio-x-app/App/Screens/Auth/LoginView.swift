@@ -73,11 +73,11 @@ struct LoginView: View {
             switch stage {
             case .invite(let s):
                 InviteEntry(session: s, se: se, k: k, redeemed: { _ in Task { await afterInvite(s) } }, noInvite: { withAnimation(X.fade) { stage = .waitlist(s) } })
-                    .frame(height: max(0, full - (se ? 112 : 172) - bottomInset - 27))
+                    .frame(height: Geo.length(full - (se ? 112 : 172) - bottomInset - 27))
                     .transition(.opacity)
             case .waitlist(let s):
                 WaitlistStage(email: s.email, se: se, k: k, back: { withAnimation(X.fade) { stage = .invite(s) } }, listed: { withAnimation(X.fade) { stage = .listed(s) } }, haveCode: { withAnimation(X.fade) { stage = .invite(s) } })
-                    .frame(height: max(0, full - (se ? 112 : 172) - bottomInset - 27))
+                    .frame(height: Geo.length(full - (se ? 112 : 172) - bottomInset - 27))
                     .edgeSwipeBack(enabled: true) { withAnimation(X.fade) { stage = .invite(s) } }
                     .transition(.opacity)
             case .code(let c):
@@ -151,7 +151,7 @@ struct LoginView: View {
                     .frame(width: geo.size.width)
                     .offset(y: (se ? 72 : 104) - top)
                 TrendChart(compact: se)
-                    .frame(width: geo.size.width - 48, height: max(0, full - chartTop - chartBottom))
+                    .frame(width: Geo.length(geo.size.width - 48), height: Geo.length(full - chartTop - chartBottom))
                     .offset(x: 24, y: chartTop - top)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Every market.")
@@ -160,8 +160,8 @@ struct LoginView: View {
                 .font(.x(headSize, .heavy)).tracking(-0.6)
                 .lineSpacing(headSize * 0.1)
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .frame(width: geo.size.width - 48, alignment: .leading)
-                .frame(height: full - (se ? 92 : 148) - top, alignment: .bottom)
+                .frame(width: Geo.length(geo.size.width - 48), alignment: .leading)
+                .frame(height: Geo.length(full - (se ? 92 : 148) - top), alignment: .bottom)
                 .offset(x: 24)
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(model.online ? X.down : X.muted).frame(width: 8, height: 8)
@@ -175,7 +175,7 @@ struct LoginView: View {
                         .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: buttonH).foregroundStyle(X.paper)
                 }
                 .buttonStyle(DepthPress(radius: 24, ink: true, small: false))
-                .frame(width: geo.size.width - 48)
+                .frame(width: Geo.length(geo.size.width - 48))
                 .offset(x: 24, y: full - buttonBottom - buttonH - top)
                 .opacity(model.online && !busy ? 1 : 0.4)
                 .allowsHitTesting(model.online && !busy)

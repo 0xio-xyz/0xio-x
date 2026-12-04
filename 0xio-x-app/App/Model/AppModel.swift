@@ -23,6 +23,7 @@ enum SheetRoute: Identifiable, Equatable {
     case spot(String, SpotSide)
     case lend(LendSide, String)
     case collateralPick(String)
+    case lendInfo(String)
     case deposit(String, collateral: Bool)
     case cash
     case cashOut
@@ -42,6 +43,7 @@ enum SheetRoute: Identifiable, Equatable {
         case .spot(let s, let d): "spot-\(s)-\(d)"
         case .lend(let k, let s): "lend-\(k)-\(s)"
         case .collateralPick(let s): "pick-" + s
+        case .lendInfo(let s): "lend-info-" + s
         case .deposit(let s, let c): "deposit-\(s)-\(c)"
         case .cash: "cash"
         case .cashOut: "cashout"
@@ -89,6 +91,7 @@ final class AppModel {
     var lendMarkets: [LendMarket] = []
     var lendFailed = false
     var predictSheetHeight: CGFloat = 520
+    var lendInfoHeight: CGFloat = 506
     let predict: PredictStore
     let lend: LendStore
     let perps: PerpStore
@@ -100,6 +103,7 @@ final class AppModel {
     let live: LiveActivities
     let signals = SignalBoard()
     let islands: SignalIslands
+    let liveCenter: LiveCenter
     var homeDetail: HomeTile?
     var homeEditing = false
     var homeSettings: HomeTile?
@@ -111,6 +115,7 @@ final class AppModel {
     let invites: (any InviteService)?
     private var feedTask: Task<Void, Never>?
     private var catalogTask: Task<Void, Never>?
+    private var catalogFresh = false
     private var mockAlertsTask: Task<Void, Never>?
     private var islandsTask: Task<Void, Never>?
     var catalogFailed = false
@@ -131,6 +136,7 @@ final class AppModel {
         let sink = AppConfig.push(auth: auth)
         live = LiveActivities(sink: sink)
         islands = SignalIslands(sink: sink)
+        liveCenter = LiveCenter(sink: sink)
         #if MOCK
         let preview = PreviewMarketData(base: PublicMarketData())
         if let live = provider as? LiveMarketProvider {
@@ -236,9 +242,16 @@ final class AppModel {
             Task { @MainActor in self?.online = path.status == .satisfied }
         }
         monitor.start(queue: DispatchQueue(label: "x.net"))
-        await loadCatalog()
-        if catalog == nil { retryCatalog() }
-        if let u = await auth.restore() {
+        let catalogLoad = Task { await self.loadCatalog() }
+        if catalog == nil, let c = cachedCatalog() {
+            catalog = c
+            if feed == nil { feed = PriceFeed(catalog: c) }
+            runFeed()
+        }
+        let restored = await auth.restore()
+        if catalog == nil { await settle(catalogLoad, within: .milliseconds(1500)) }
+        if !catalogFresh { Task { await catalogLoad.value; if !self.catalogFresh { self.retryCatalog() } } }
+        if let u = restored {
             if await needsInvite(u.id) {
                 gateSession = AuthSession(userID: u.id, method: u.method, email: u.email, displayName: u.displayName, existingAddress: u.address)
                 if phase == .launch { phase = .auth }
@@ -249,6 +262,20 @@ final class AppModel {
             signals.stop()
             if phase == .launch { phase = .auth }
         }
+    }
+
+    private func settle(_ task: Task<Void, Never>, within limit: Duration) async {
+        let (stream, done) = AsyncStream<Void>.makeStream()
+        Task { await task.value; done.finish() }
+        Task { try? await Task.sleep(for: limit); done.finish() }
+        for await _ in stream {}
+    }
+
+    var catalogKey: String { "catalog:" + AppConfig.solanaNetwork }
+
+    func cachedCatalog() -> Catalog? {
+        guard chainSession else { return nil }
+        return UserDefaults.standard.data(forKey: catalogKey).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
     }
 
     var inviteNetwork: String { catalog.map(AppConfig.scopeNetwork) ?? "solana-" + AppConfig.solanaNetwork }
@@ -305,9 +332,12 @@ final class AppModel {
         do {
             let c = try await provider.catalog()
             catalog = c
+            catalogFresh = true
+            if chainSession, let d = try? JSONEncoder().encode(c) { UserDefaults.standard.set(d, forKey: catalogKey) }
             if feed == nil { feed = PriceFeed(catalog: c) }
             catalogFailed = false
             runFeed()
+            if let u = user, scope == nil, phase == .main { Task { await signedIn(u) } }
         } catch {
             #if DEBUG
             print("0xio X prices: \(error)")
@@ -324,7 +354,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(delay))
                 guard let self, !Task.isCancelled else { return }
                 await self.loadCatalog()
-                if self.catalog != nil { return }
+                if self.catalogFresh { return }
                 delay = min(60, delay * 2)
             }
         }
@@ -344,6 +374,7 @@ final class AppModel {
                     self.feed = f
                     self.watchRisk()
                 }
+                self.liveCenter.tick(self)
                 try? await Task.sleep(for: .milliseconds(delay))
             }
         }
@@ -400,28 +431,30 @@ final class AppModel {
         user = u
         scope = s
         alerts.load(s)
+        liveCenter.load(s)
         market.start(s)
         signals.start(s, network: c.network.id)
         homeEditing = false
         homeSettings = nil
         homeDetail = nil
-        await alerts.refreshPermission()
+        let saved = UserDefaults.standard.stringArray(forKey: s.key("watchlist"))
+        if let saved { watchlist = saved }
         portfolio = .empty
         practicePortfolio = .empty
-        if !chainSession, let p = try? await provider.portfolio(for: s, isNew: u.created), scope == s { portfolio = p }
-        if AppConfig.mockData, let p = try? await provider.practicePortfolio(for: s), scope == s { practicePortfolio = p }
         lendMarkets = []
         lendFailed = false
-        do { let m = try await lending.markets(for: s); if scope == s { lendMarkets = m } } catch { lendFailed = true }
-        Task { await predict.start(s) }
-        Task { await lend.start(s) }
-        Task { await perps.start(s) }
-        if let saved = UserDefaults.standard.stringArray(forKey: s.key("watchlist")) { watchlist = saved }
-        else if let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
         tab = .home
         pushes = []
         gateSession = nil
         phase = .main
+        await alerts.refreshPermission()
+        if !chainSession, let p = try? await provider.portfolio(for: s, isNew: u.created), scope == s { portfolio = p }
+        if AppConfig.mockData, let p = try? await provider.practicePortfolio(for: s), scope == s { practicePortfolio = p }
+        do { let m = try await lending.markets(for: s); if scope == s { lendMarkets = m } } catch { lendFailed = true }
+        Task { await predict.start(s) }
+        Task { await lend.start(s) }
+        Task { await perps.start(s) }
+        if saved == nil, let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
         Task { await syncInvites(u) }
         #if MOCK
         if !chainSession { runMockAlerts() }
@@ -449,6 +482,7 @@ final class AppModel {
         mockAlertsTask?.cancel()
         live.signOut()
         islands.endAll()
+        liveCenter.stop()
         signals.stop()
         alerts.clear()
         market.stop()
@@ -495,16 +529,15 @@ final class AppModel {
     }
 
     func watchRisk() {
+        #if DEBUG
+        if LiveCenter.demo { return }
+        #endif
         guard let c = catalog, let s = scope else { live.endAll(); return }
-        let near = LiveRisk.nearest(allPositions, prices: prices, catalog: c, live: perps.quotes).map { p, r in (p, withOdds(p, r)) }
-        live.sync(scope: s, position: near?.0, risk: near?.1, registration: near.flatMap { registration(s, $0.0, $0.1) }, enabled: alerts.settings.isOn(.risk))
-        if let (p, r) = near {
+        let near = LiveRisk.nearest(allPositions, prices: prices, catalog: c, live: perps.quotes).map { p, r in (p, liveCenter.decorate(withOdds(p, r), p, model: self)) }
+        live.sync(scope: s, position: near?.0, risk: near?.1, registration: near.flatMap { registration(s, $0.0, $0.1) }, enabled: alerts.settings.isOn(.risk) && liveCenter.levels.perp)
+        if let (p, r) = near, !perps.owns(p.id) {
             let e = AlertEvent.liquidationNear(symbol: p.symbol, side: p.side, leverage: p.leverage, distance: r.distance, liquidation: r.liquidation)
-            if alerts.watch(e, near: r.distance < 0.05, clear: r.distance > 0.07) { alerts.post(e, bound: s, active: isActive) }
-        }
-        if let h = lend.position.health {
-            let e = AlertEvent.healthDropping(health: h)
-            if alerts.watch(e, near: h < 1.2, clear: h > 1.3) { alerts.post(e, bound: s, active: isActive) }
+            if liveCenter.levels.perp, alerts.watch(e, near: r.distance < liveCenter.levels.first, clear: r.distance > liveCenter.levels.first + 0.02) { alerts.post(e, bound: s, active: isActive) }
         }
     }
 
@@ -565,7 +598,9 @@ final class AppModel {
         switch e {
         case .liquidationNear(let s, _, _, _, _), .filled(let s, _, _, _), .notFilled(let s, _), .price(let s, _, _, _), .funding(let s, _, _):
             if pushes.last != .perp(s) { openPerp(s) }
-        case .healthDropping: pushes = []; tab = .lend; if let k = lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
+        case .healthDropping, .lendWarn, .lendCritical, .lendRate: pushes = []; tab = .lend; if let k = lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
+        case .keeperFilled(let s, _, _, _), .keeperFailed(let s, _, _, _, _), .trigger(let s, _, _, _, _): if pushes.last != .perp(s) { openPerp(s) }
+        case .predictWon(let m, _, _, _), .predictLost(let m, _, _, _, _), .predictSettled(let m, _, _), .predictStuck(let m, _, _, _): pushes = []; tab = .predict; openPredictMarket(m)
         case .arrived: pushes = []; tab = .profile
         case .flowSpike: pushes = []; tab = .home; homeDetail = .flow
         case .crowdingFlip: pushes = []; tab = .home; homeDetail = .crowding
@@ -588,6 +623,23 @@ final class AppModel {
             homeDetail = t
             return
         }
+        if url.host == "lend" {
+            sheet = nil
+            pushes = []
+            tab = .lend
+            let parts = url.pathComponents.filter { $0 != "/" }
+            if parts.first == "repay", let k = parts.dropFirst().first, let r = lend.reserve(k) { openLendMarket(r.address.base58); sheet = .lend(.repay, r.address.base58) }
+            return
+        }
+        if url.host == "predict" {
+            sheet = nil
+            pushes = []
+            tab = .predict
+            let parts = url.pathComponents.filter { $0 != "/" }
+            if parts.first == "claim", let id = parts.dropFirst().first { openPredictMarket(id); if predict.listed(id) != nil { sheet = .predictClaim(id) } }
+            else if let id = parts.first { openPredictMarket(id) }
+            return
+        }
         guard url.host == "position" else { return }
         let s = url.lastPathComponent
         guard catalog?.asset(s) != nil else { return }
@@ -598,6 +650,11 @@ final class AppModel {
     func openLendMarket(_ k: String) {
         guard pushes.last != .lendMarket(k), pushes.count < 2 else { return }
         withAnimation(X.sheetMove) { pushes.append(.lendMarket(k)) }
+    }
+
+    func registerLendLogos() {
+        guard let c = catalog, let client = (provider as? LiveMarketProvider)?.client else { return }
+        logos.add(mints: Dictionary(lend.reserves.map { ($0.name, $0.mint.base58) }, uniquingKeysWith: { a, _ in a }), network: c.network.id, client: client)
     }
 
     func openLendPositions() { withAnimation(X.sheetMove) { pushes.append(.lendPositions) } }

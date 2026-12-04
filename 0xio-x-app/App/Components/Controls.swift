@@ -47,7 +47,7 @@ struct SlideToConfirm: View {
             let w = geo.size.width - 68
             ZStack(alignment: .leading) {
                 Capsule().fill(X.card)
-                Capsule().fill(X.accent.opacity(0.18)).frame(width: x + 64)
+                Capsule().fill(X.accent.opacity(0.18)).frame(width: Geo.length(x + 64))
                 Text(label).font(.x(17, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).padding(.leading, 40).lineLimit(1).minimumScaleFactor(0.7)
                 Circle().fill(X.ink)
                     .frame(width: 56, height: 56)
@@ -57,12 +57,11 @@ struct SlideToConfirm: View {
                         DragGesture(minimumDistance: 0)
                             .onChanged { v in
                                 dragging = true
-                                let raw = max(0, v.translation.width), c = 0.9
-                                x = min(w, w * (1 - exp(-raw / (w * c))) / (1 - exp(-1 / c)))
+                                x = Geo.slide(v.translation.width, track: w)
                             }
                             .onEnded { _ in
                                 dragging = false
-                                if x >= w * 0.94 {
+                                if w > 0, x >= w * 0.94 {
                                     withAnimation(X.easeOut) { x = w }
                                     fired += 1
                                     onConfirm()

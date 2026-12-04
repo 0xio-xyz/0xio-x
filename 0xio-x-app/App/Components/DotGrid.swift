@@ -67,7 +67,7 @@ struct DotGridView: View {
                 }
             }
         }
-        .frame(width: max(0, width), height: max(0, height))
+        .frame(width: Geo.length(width), height: Geo.length(height))
         .onAppear { stepper.shown = target }
         .onChange(of: target) { _, t in stepper.retarget(t, layout: layout, reduceMotion: reduceMotion) }
         .onDisappear { stepper.cancel() }
@@ -99,17 +99,18 @@ struct DotColumnsView: View {
     var unlitColor: Color? = nil
 
     var body: some View {
+        let height = CGFloat(rows) * (cellH + gapY) - gapY
         GeometryReader { geo in
-            let n = max(1, Int((geo.size.width + gapX) / (cellW + gapX)))
-            let h = DotColumns.heights(series, count: n, rows: rows)
+            let w = Geo.length(geo.size.width)
+            let h = DotColumns.heights(series, count: Geo.columns(width: w, cell: cellW, gap: gapX), rows: rows)
             let cells = ColumnDots.cells(h, rows: rows, lit: lit, unlit: unlit)
             DotGridView(target: cells, layout: DotLayout(columns: h.count, rows: rows, anchorMiddle: false), cellW: cellW, cellH: cellH, gapX: gapX, gapY: gapY, radius: min(cellW, cellH) >= 6 ? 2 : 1.4, color: { d in
                 if d == .empty, let u = unlitColor { return u }
                 return d == .empty ? .clear : X.dot(d)
             })
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .frame(width: w, height: Geo.length(height), alignment: .bottomLeading)
         }
-        .frame(height: CGFloat(rows) * (cellH + gapY) - gapY)
+        .frame(height: Geo.length(height))
     }
 }
 

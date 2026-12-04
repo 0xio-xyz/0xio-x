@@ -108,7 +108,7 @@ struct LiveCarousel: View {
         GeometryReader { g in
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 10) {
-                    ForEach(items) { PredictCard(listed: $0).frame(width: g.size.width - 58) }
+                    ForEach(items) { PredictCard(listed: $0).frame(width: Geo.length(g.size.width - 58)) }
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)

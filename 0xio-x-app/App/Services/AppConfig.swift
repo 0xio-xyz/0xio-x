@@ -79,7 +79,7 @@ enum AppConfig {
 
     static var onRampLive: Bool {
         #if DEBUG
-        !ProcessInfo.processInfo.arguments.contains("-XCashSoon")
+        mockData && !ProcessInfo.processInfo.arguments.contains("-XCashSoon")
         #else
         false
         #endif

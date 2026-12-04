@@ -74,6 +74,7 @@ enum DebugScene {
         case "transfer-in": model.pushes = [.transferIn]
         case "cash-soon": model.sheet = .cashSoon
         case "lend": model.tab = .lend
+        case "lend-info": model.tab = .lend; model.sheet = .lendInfo(Self.arg("-XMkt") ?? "SOL")
         case "lend-positions": model.tab = .lend; model.pushes = [.lendPositions]
         case "lend-market": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "USDC")]
         case "lend-sheet": model.tab = .lend; model.pushes = [.lendMarket(Self.arg("-XMkt") ?? "USDC")]; model.sheet = .lend(LendSide(rawValue: Self.arg("-XSide") ?? "borrow") ?? .borrow, Self.arg("-XMkt") ?? "USDC")
@@ -105,6 +106,10 @@ enum DebugScene {
             if scene == "live-odds" { model.signals.update { $0.island.kind = .odds; $0.island.odds = SignalDemo.follow(Self.arg("-XLevel") ?? "lo") } }
             try? await Task.sleep(for: .seconds(1))
             await SignalDemo.startLive(scene, level: Self.arg("-XLevel") ?? "lo")
+        case "live-lend", "live-keeper", "live-predict", "live-perp":
+            model.portfolio.positions = []; model.practicePortfolio.positions = []
+            try? await Task.sleep(for: .seconds(1))
+            if let s = model.scope { await TradeDemo.start(scene, scope: s) }
         case "island-kind":
             model.portfolio.positions = []; model.practicePortfolio.positions = []
             model.signals.update { $0.island.kind = IslandKind(rawValue: Self.arg("-XIsland") ?? "mood") ?? .mood }

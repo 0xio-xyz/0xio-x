@@ -8,8 +8,8 @@ public enum Dot: UInt8, Sendable {
 
 public enum DotColumns {
     public static func heights(_ s: [Double], count n: Int, rows: Int) -> [Int] {
-        let w = Array(s.suffix(n))
-        guard let lo = w.min(), let hi = w.max() else { return [] }
+        let w = Array(s.filter(\.isFinite).suffix(max(0, n)))
+        guard rows > 0, let lo = w.min(), let hi = w.max() else { return [] }
         let sp = hi - lo == 0 ? 1 : hi - lo
         return w.map { 1 + Int((($0 - lo) / sp * Double(rows - 1)).rounded()) }
     }

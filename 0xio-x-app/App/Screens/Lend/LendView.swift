@@ -39,134 +39,69 @@ struct Dots: View {
 
 struct LendView: View {
     @Environment(AppModel.self) private var model
+    @State private var all = false
 
     var body: some View {
         let store = model.lend
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if store.blocked {
-                    if !store.position.isEmpty { LendPortfolio().padding(.top, 6) }
+                    if !store.position.isEmpty { LendSummary() }
                     Text("Lend is not available in your region").font(.x(17, .bold)).foregroundStyle(X.muted)
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
-                    if !store.position.isEmpty { LendPortfolio().padding(.top, 6) }
-                    Text("Markets").font(.x(20, .heavy)).frame(height: 26).padding(.top, store.position.isEmpty ? 6 : 22).padding(.bottom, 8)
-                    HStack(spacing: 10) {
-                        Text("Asset").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Earn APY").frame(width: 76, alignment: .trailing)
-                        Text("Borrow APY").frame(width: 88, alignment: .trailing)
-                    }
-                    .font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
-                    .padding(.horizontal, 16).padding(.bottom, 6)
-                    .accessibilityHidden(true)
-                    if store.reserves.isEmpty {
-                        ForEach(0..<4, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 8).fill(X.well).frame(height: 24).padding(.horizontal, 16).frame(height: 56)
-                        }
-                        .opacity(0.6)
-                        Text(store.loaded && store.failed ? "Could not reach Solana" : " ").font(.x(14, .semibold)).foregroundStyle(X.down)
-                            .frame(maxWidth: .infinity).frame(height: 24)
-                    } else {
-                        ForEach(store.markets) { MarketRowLD(reserve: $0) }
-                    }
+                    markets
                 }
                 Color.clear.frame(height: 120)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
         }
         .scrollIndicators(.hidden)
+        #if DEBUG
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-XBottom") ? .bottom : .top)
+        #endif
         .background(X.paper)
         .refreshable { await model.lend.refresh() }
-    }
-}
-
-struct LendPortfolio: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let store = model.lend, p = store.position
-        let h = p.health, used = p.used, raw = p.netAPY(store.byAddress), n = abs(raw) < 0.00005 ? 0 : raw
-        Button { model.openLendPositions() } label: {
-            let cells: [Cell] = [
-                Cell(label: "Deposited", value: Format.usd(p.deposited)),
-                Cell(label: "Borrowed", value: Format.usd(p.borrowed)),
-                Cell(label: "Net APY", value: (n < 0 ? "" : "+") + LendFmt.pct(n, 2), color: n < 0 ? X.inkDown : X.inkUp),
-            ] + (h.map { [Cell(label: "Health", value: LendFmt.h($0), dots: (min(1, max(0, ($0 - 1) / 2)), 20))] } ?? [])
-              + (p.allowed > 0 ? [Cell(label: "Borrow capacity", value: LendFmt.pct(used, 0) + " used", dots: (used, 12))] : [])
-            Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 0) {
-                ForEach(Array(stride(from: 0, to: cells.count, by: 2)), id: \.self) { i in
-                    GridRow {
-                        cell(cells[i])
-                        if i + 1 < cells.count { cell(cells[i + 1]) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
-                    }
-                }
-            }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(InkShape(radius: 22))
-        }
-        .buttonStyle(PressStyle(scale: 0.99))
-        .accessibilityHint("Opens positions")
+        .onChange(of: store.reserves.map(\.id), initial: true) { model.registerLendLogos() }
     }
 
-    struct Cell {
-        let label: String
-        let value: String
-        var color: Color = X.paper
-        var dots: (Double, Int)? = nil
-    }
-
-    func cell(_ c: Cell) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(c.label).font(.x(12, .semibold)).foregroundStyle(X.inkLabel).lineLimit(1)
-            HStack(spacing: 8) {
-                Rolling(text: c.value, font: .x(17, .heavy), color: c.color).fixedSize()
-                if let d = c.dots { Dots(fraction: d.0, count: d.1, height: 8, onInk: true).frame(maxWidth: 64) }
+    @ViewBuilder var markets: some View {
+        let store = model.lend, rs = store.reserves, ready = !rs.isEmpty
+        let best = LendBrowse.best(rs, price: store.price)
+        let top = LendBrowse.featured(rs), rest = LendBrowse.rest(rs)
+        let shown: [KaminoReserve?] = ready ? Array(all ? rest : Array(rest.prefix(LendBrowse.gridCount))) : Array(repeating: nil, count: LendBrowse.gridCount)
+        if !store.position.isEmpty { LendSummary() } else { LendStart(best: ready ? best : nil) }
+        LendHero(reserve: best, failed: store.loaded && store.failed).padding(.top, 10)
+        HStack(alignment: .top, spacing: 10) {
+            if ready {
+                ForEach(top) { LendFeatureCard(reserve: $0) }
+            } else {
+                LendFeatureCard(reserve: nil)
+                LendFeatureCard(reserve: nil)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct MarketRowLD: View {
-    let reserve: KaminoReserve
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let r = reserve, k = r.name, px = model.lend.price(r)
-        let earn = LendFmt.pct(r.supplyAPY), owe = r.canBorrow ? LendFmt.pct(r.borrowAPY) : " "
-        let label = k + " price " + Format.usd(px) + " Earn APY " + earn + (r.canBorrow ? " Borrow APY " + owe : "")
-        Button { model.openLendMarket(r.id) } label: {
-            let price = Rolling(text: Format.usd(px, digits: px >= 1000 ? 0 : 2), font: .x(15, .semibold), tick: px).fixedSize()
-            HStack(spacing: 10) {
-                CoinIcon(symbol: k, size: 28)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(k).font(.x(17, .heavy)).fixedSize()
-                        price
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(k).font(.x(16, .heavy)).truncationMode(.tail)
-                        price
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(earn).font(.x(22, .heavy)).foregroundStyle(X.up).fixedSize().frame(width: 76, alignment: .trailing)
-                Text(owe).font(.x(22, .heavy)).fixedSize().frame(width: 88, alignment: .trailing)
-            }
-            .lineLimit(1)
-            .foregroundStyle(X.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 56)
-            .contentShape(Rectangle())
+        .padding(.top, 10)
+        HStack(spacing: 10) {
+            Text("More markets").font(.x(22, .heavy)).tracking(-0.44).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(ready ? Format.group(Double(rest.count), digits: 0) + " markets" : " ").font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
         }
-        .buttonStyle(PressStyle(scale: 0.98))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label)
+        .frame(height: 44)
+        .padding(.top, 36).padding(.bottom, 12)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, r in LendGridCard(reserve: r) }
+        }
+        if ready && !all && rest.count > LendBrowse.gridCount {
+            Button { withAnimation(X.fade) { all = true } } label: {
+                Text(Format.group(Double(rest.count - LendBrowse.gridCount), digits: 0) + " more markets").font(.x(14, .bold)).foregroundStyle(X.muted).lineLimit(1)
+                    .padding(.horizontal, 16).frame(height: 36)
+                    .background(X.well, in: Capsule())
+            }
+            .buttonStyle(PressStyle(scale: 0.96))
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
+        }
     }
 }
 

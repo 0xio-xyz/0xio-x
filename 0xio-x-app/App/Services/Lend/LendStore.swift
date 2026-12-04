@@ -45,7 +45,14 @@ final class LendStore {
     var blocked: Bool { config?.blocked ?? false }
     var reserves: [KaminoReserve] { snapshot?.reserves ?? [] }
     var markets: [KaminoReserve] { KaminoReserve.listOrder(reserves) }
-    var position: KaminoPosition { snapshot?.position ?? .empty }
+    var position: KaminoPosition {
+        #if DEBUG
+        if AppConfig.mockData, snapshot != nil, let u = reserves.first(where: { $0.name == "USDC" }), let s = reserves.first(where: { $0.name == "SOL" }) {
+            return KaminoPosition.empty.after(.deposit, u, amount: 1000, price: price(u)).after(.borrow, s, amount: 5, price: price(s))
+        }
+        #endif
+        return snapshot?.position ?? .empty
+    }
     var byAddress: [PublicKey: KaminoReserve] { snapshot?.state.reserves ?? [:] }
 
     func reserve(_ key: String) -> KaminoReserve? {

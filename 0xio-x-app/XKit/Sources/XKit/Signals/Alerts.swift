@@ -100,6 +100,8 @@ public enum QuietMath {
     }
 }
 
+public enum KeeperFail: String, Codable, Sendable { case slippage, margin, oracle, keeper }
+
 public enum AlertDelivery: Equatable, Sendable { case none, quiet, now }
 
 public enum AlertEvent: Equatable, Sendable, Codable {
@@ -113,15 +115,25 @@ public enum AlertEvent: Equatable, Sendable, Codable {
     case flowSpike(symbol: String, m15: Double, h1: Double)
     case crowdingFlip(symbol: String, label: String, score: Int)
     case moodExtreme(value: Int)
+    case lendWarn(health: Double, warn: Double, mover: String?, move: Double?)
+    case lendCritical(health: Double, symbol: String?, liquidation: Double?)
+    case lendRate(symbol: String, apy: Double, was: Double, best: String?, bestAPY: Double?)
+    case keeperFilled(symbol: String, name: String, price: Double, liquidation: Double?)
+    case keeperFailed(symbol: String, reason: KeeperFail, maxPrice: Double?, back: Double?, token: String)
+    case trigger(symbol: String, profit: Bool, price: Double, name: String, pnl: Double)
+    case predictWon(market: String, name: String, winner: Outcome, claim: Double)
+    case predictLost(market: String, name: String, winner: Outcome, side: Outcome, shares: Double)
+    case predictSettled(market: String, name: String, winner: Outcome)
+    case predictStuck(market: String, name: String, days: Int, amount: Double)
 
     public var category: AlertCategory {
         switch self {
-        case .liquidationNear, .healthDropping: .risk
-        case .filled, .notFilled: .orders
+        case .liquidationNear, .healthDropping, .lendWarn, .lendCritical: .risk
+        case .filled, .notFilled, .keeperFilled, .keeperFailed, .trigger: .orders
         case .funding: .funding
         case .arrived: .money
         case .price: .price
-        case .flowSpike, .crowdingFlip, .moodExtreme: .market
+        case .flowSpike, .crowdingFlip, .moodExtreme, .lendRate, .predictWon, .predictLost, .predictSettled, .predictStuck: .market
         }
     }
 
@@ -137,12 +149,20 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case .flowSpike(let s, _, _): "flow-" + s
         case .crowdingFlip(let s, _, _): "crowd-" + s
         case .moodExtreme(let v): v <= 25 ? "mood-fear" : "mood-greed"
+        case .lendWarn: "lend-warn"
+        case .lendCritical: "lend-critical"
+        case .lendRate(let s, _, _, _, _): "rate-" + s
+        case .keeperFilled(let s, _, _, _): "keeper-" + s
+        case .keeperFailed(let s, _, _, _, _): "keeper-fail-" + s
+        case .trigger(let s, let p, _, _, _): (p ? "tp-" : "sl-") + s
+        case .predictWon(let m, _, _, _), .predictLost(let m, _, _, _, _), .predictSettled(let m, _, _): "predict-" + m
+        case .predictStuck(let m, _, _, _): "stuck-" + m
         }
     }
 
     public var title: String {
         switch self {
-        case let .liquidationNear(s, side, lev, _, _): LiveRisk.title(symbol: s, side: side, leverage: lev)
+        case let .liquidationNear(_, _, _, d, _): LiveRisk.percent(d) + " from liquidation"
         case let .healthDropping(h): "Borrow health " + String(format: "%.2f", h)
         case let .filled(s, side, _, _): (side == .long ? "Long " : "Short ") + s + " filled"
         case let .notFilled(s, _): s + " limit not filled"
@@ -152,14 +172,25 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case let .flowSpike(s, m, _): s + (m < 0 ? " net sell spike" : " net buy spike")
         case let .crowdingFlip(s, _, _): s + " turned leverage-led"
         case let .moodExtreme(v): "Mood entered " + MoodMath.word(v).lowercased()
+        case let .lendWarn(h, _, _, _): "Lend health " + Format.group(h, digits: 2)
+        case .lendCritical: "Repay to stay safe"
+        case let .lendRate(s, a, _, _, _): s + " now earns " + Format.apy(a)
+        case let .keeperFilled(_, n, _, _): "Opened " + n
+        case .keeperFailed: "Order not filled"
+        case let .trigger(_, p, px, _, _): (p ? "Take profit at " : "Stop loss at ") + Format.price(px)
+        case let .predictWon(_, n, w, _): w.label + " won: " + PredictName.short(n)
+        case let .predictLost(_, n, w, _, _): w.label + " won: " + PredictName.short(n)
+        case .predictSettled: "Settled by the creator"
+        case let .predictStuck(_, _, d, _): d == 1 ? "1 day without a result" : "\(d) days without a result"
         }
     }
 
+    static func whole(_ v: Double) -> String { Format.usd(v, digits: abs(v - v.rounded()) < 0.005 ? 0 : 2) }
+
     public func body(amounts: Bool) -> String {
         switch self {
-        case let .liquidationNear(_, _, _, d, l):
-            let pct = LiveRisk.percent(d) + " from liquidation"
-            return amounts ? pct + " at " + Format.usd(l) : pct
+        case let .liquidationNear(s, side, lev, _, l):
+            return s + " " + Format.leverageShort((lev * 10).rounded() / 10) + " " + side.rawValue + " liquidates at " + Format.price(l) + ". Add margin or close."
         case .healthDropping:
             return "Liquidation at 1.00"
         case let .filled(s, side, size, px):
@@ -181,6 +212,36 @@ public enum AlertEvent: Equatable, Sendable, Codable {
             return l + " at \(sc)"
         case let .moodExtreme(v):
             return "Crypto mood \(v)"
+        case let .lendWarn(_, w, m, mv):
+            let pct = mv.map { Format.group(abs($0) * 100, digits: 0) } ?? "0"
+            let cause = m.flatMap { s in mv.flatMap { $0 == 0 || pct == "0" ? nil : s + ($0 > 0 ? " rose " : " fell ") + pct + "% today. " } } ?? ""
+            return cause + "Repay a little to stay above " + Format.group(w, digits: 2) + "."
+        case let .lendCritical(h, s, l):
+            return "Health " + Format.group(h, digits: 2) + "." + (s.flatMap { s in l.map { " Liquidation at " + s + " " + Format.price($0) + "." } } ?? "")
+        case let .lendRate(_, a, was, b, ba):
+            let best = b.flatMap { b in ba.flatMap { $0 > a ? " " + b + " earns " + Format.apy($0) + " today." : nil } } ?? ""
+            return (a < was ? "Down" : "Up") + " from " + Format.apy(was) + "." + best
+        case let .keeperFilled(_, _, px, l):
+            return "Filled at " + Format.price(px) + "." + (l.map { " Liquidation " + Format.price($0) + "." } ?? "")
+        case let .keeperFailed(_, r, mx, back, tok):
+            switch r {
+            case .slippage:
+                let money = back.map { Self.whole($0) + " " } ?? ""
+                return (mx.map { "Price moved past your max " + Format.price($0) + ". " } ?? "Price moved past your max. ") + "Your " + money + tok + " is back."
+            case .margin: return "Not enough margin. Nothing was spent."
+            case .oracle: return "Price feed was stale. Nothing was spent."
+            case .keeper: return "The keeper did not fill it. Your collateral is back."
+            }
+        case let .trigger(_, _, _, n, p):
+            return "Closed " + n + " for " + Format.signedUSD(p) + "."
+        case let .predictWon(_, _, _, c):
+            return "Claim " + Format.usd(c) + " in Predict."
+        case let .predictLost(_, _, _, side, n):
+            return "Your " + Format.quantity(n, digits: 2) + " " + side.label + " shares paid $0."
+        case let .predictSettled(_, n, w):
+            return n.trimmingCharacters(in: .whitespaces) + " " + w.label + " won."
+        case let .predictStuck(_, n, _, a):
+            return "Redeem your pair in " + PredictName.short(n) + " for " + Format.usd(a) + "."
         }
     }
 
@@ -190,6 +251,10 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case let .flowSpike(_, m, _): return FlowMath.short(m)
         case let .crowdingFlip(_, _, sc): return String(sc)
         case let .moodExtreme(v): return String(v)
+        case let .lendWarn(h, _, _, _), let .lendCritical(h, _, _): return Format.group(h, digits: 2)
+        case let .lendRate(_, a, _, _, _): return Format.apy(a)
+        case let .trigger(_, _, _, _, p): return Format.signedUSD(p)
+        case let .predictWon(_, _, _, c): return Format.usd(c)
         default: return ""
         }
     }
@@ -211,11 +276,21 @@ public struct LiveRisk: Codable, Hashable, Sendable {
     public var away: Double?
     public var fundingDay: Double?
     public var asOf: Int?
+    public var pnl: Double?
+    public var roe: Double?
+    public var tp: Double?
+    public var sl: Double?
+    public var warn: Double?
+    public var amounts: Bool?
 
-    public init(title: String, mark: Double, liquidation: Double, entry: Double, distance: Double, odds: Double? = nil, level: String? = nil, away: Double? = nil, fundingDay: Double? = nil, asOf: Int? = nil) {
+    public init(title: String, mark: Double, liquidation: Double, entry: Double, distance: Double, odds: Double? = nil, level: String? = nil, away: Double? = nil, fundingDay: Double? = nil, asOf: Int? = nil,
+                pnl: Double? = nil, roe: Double? = nil, tp: Double? = nil, sl: Double? = nil, warn: Double? = nil, amounts: Bool? = nil) {
         self.title = title; self.mark = mark; self.liquidation = liquidation; self.entry = entry; self.distance = distance
         self.odds = odds; self.level = level; self.away = away; self.fundingDay = fundingDay; self.asOf = asOf
+        self.pnl = pnl; self.roe = roe; self.tp = tp; self.sl = sl; self.warn = warn; self.amounts = amounts
     }
+
+    public var risky: Bool { distance < (warn ?? 0.05) }
 
     public func with(sigma: Double?, funding8hPct: Double?, side: Side, notional: Double, thresholds: OddsThresholds, asOf t: Int) -> LiveRisk {
         guard let sigma, let o = OddsMath.odds(price: mark, liq: liquidation, side: side, sigma: sigma, funding8hPct: funding8hPct ?? 0, thresholds: thresholds) else { return self }
@@ -257,6 +332,6 @@ public struct LiveRisk: Codable, Hashable, Sendable {
 
     public func changed(from o: LiveRisk) -> Bool {
         title != o.title || level != o.level || abs(distance - o.distance) >= 0.0005 || abs(mark - o.mark) / max(o.mark, 1e-9) >= 0.0005
-            || abs((odds ?? 0) - (o.odds ?? 0)) >= 0.001
+            || abs((odds ?? 0) - (o.odds ?? 0)) >= 0.001 || abs((pnl ?? 0) - (o.pnl ?? 0)) >= 0.01 || tp != o.tp || sl != o.sl || warn != o.warn || amounts != o.amounts
     }
 }

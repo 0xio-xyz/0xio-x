@@ -20,6 +20,7 @@ struct NotificationsView: View {
                 .padding(.leading, -8)
                 Text("Notifications").font(.x(30, .heavy)).tracking(-0.3).frame(height: 38).padding(.top, 6).padding(.bottom, 12)
                 SignalAlerts().padding(.bottom, 22)
+                TradeAlerts().padding(.bottom, 22)
                 if model.alerts.permission == .denied {
                     Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } } label: {
                         row("Off in Settings", "Open", on: true)

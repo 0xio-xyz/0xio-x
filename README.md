@@ -40,7 +40,7 @@ Tokenized stocks, perps and prediction markets are not offered to US persons or 
 | [`0xio-x-app`](0xio-x-app) | The iOS app: Xcode project, SwiftUI app, the XKit logic package, the widget extension and config |
 | [`0xio-x-prices`](0xio-x-prices) | Cloudflare Worker that turns CoinGecko data into the feeds the app and widgets read |
 | [`0xio-x-invites`](0xio-x-invites) | Cloudflare Worker for invite codes and who invited whom |
-| [`0xio-x-push`](0xio-x-push) | Cloudflare Worker that sends Live Activity pushes for the islands |
+| [`0xio-x-push`](0xio-x-push) | Cloudflare Worker that sends Live Activity pushes for the islands and lend, perps and Predict alerts |
 
 ## What was built from 1 Dec
 
@@ -51,6 +51,7 @@ Tokenized stocks, perps and prediction markets are not offered to US persons or 
 - **Tile sheets:** every tile opens a sheet sized to its content with a one line definition, the live value in a sentence, a scale with both ends named, its switches and every input it is computed from.
 - **Prices Worker feeds:** `/v1/odds`, `/v1/flow`, `/v1/crowding`, `/v1/mood` and `/v1/pulse`.
 - **Background refresh:** while the app is closed, iOS wakes it about every 15 min or later to refresh the widgets and islands and send new market alerts, never the same one twice.
+- **Lend, Perps and Predict live surfaces:** home and lock screen widgets, Live Activities and island for lend health and confirmations, perp positions and Jupiter keeper requests, and Predict countdowns and results, with alerts at levels set per area in Notifications.
 - **Invites by address:** inviters and joiners show as a short wallet address, never a name or picture.
 
 ## How CoinGecko API is used
@@ -142,11 +143,11 @@ The app is one SwiftUI target, a local Swift package for the logic and a widget 
 
 ### Lend on Kamino
 
-`XKit/Sources/XKit/Lend` reads Kamino Lend (`KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD`, the same id on devnet and mainnet) without its SDK: LendingMarket, Reserve and Obligation decoders, the market authority, user metadata, obligation, referrer and farm PDAs, Pyth and Scope prices, and the rent sysvar. It builds deposit, withdraw, borrow and repay as one legacy transaction each: compute budget, the token account (SOL wrapped and unwrapped in the same transaction), user metadata and obligation on first use, the farm account where a reserve has a farm, refresh of every reserve in the obligation, refresh obligation, then the v2 action. Instruction bytes and accounts match the klend SDK on shared vectors, and position, borrow limit and health follow the program (deposits times LTV and liquidation threshold, debt times borrow factor). The app (`App/Services/Lend`, `App/Screens/Lend`) shows the chain markets without the Test tag. The program id is pinned in code; markets, reserves, the referrer and the region gate come from the Worker's `/v1/lend`, last good copy per network. Kamino counts every deposit as collateral for every borrow, so the app keeps one asset from backing its own borrow by refusing to borrow an asset you have deposited or deposit one you owe. Where the region is blocked only Withdraw and Repay stay open.
+`XKit/Sources/XKit/Lend` reads Kamino Lend (`KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD`, the same id on devnet and mainnet) without its SDK: LendingMarket, Reserve and Obligation decoders, the market authority, user metadata, obligation, referrer and farm PDAs, Pyth and Scope prices, and the rent sysvar. It builds deposit, withdraw, borrow and repay as one legacy transaction each: compute budget, the token account (SOL wrapped and unwrapped in the same transaction), user metadata and obligation on first use, the farm account where a reserve has a farm, refresh of every reserve in the obligation, refresh obligation, then the v2 action. Instruction bytes and accounts match the klend SDK on shared vectors, and position, borrow limit and health follow the program (deposits times LTV and liquidation threshold, debt times borrow factor). The app (`App/Services/Lend`, `App/Screens/Lend`) shows the chain markets without the Test tag. The Lend tab leads with the best rate right now (highest Earn APY among active markets with deposit room and at least $100k supplied, `LendBrowse.bestMinSuppliedUSD`) and a live counter of what $1,000 there earns today (since 00:00 UTC), then SOL and USDC, then every other market in list order; tapping a market opens its sheet with Supply and Borrow. The program id is pinned in code; markets, reserves, the referrer and the region gate come from the Worker's `/v1/lend`, last good copy per network. Kamino counts every deposit as collateral for every borrow, so the app keeps one asset from backing its own borrow by refusing to borrow an asset you have deposited or deposit one you owe. Where the region is blocked only Withdraw and Repay stay open.
 
 ### XLive
 
-`0xio-x-app/Live`, the widget extension: the Leverage odds, Money flow, Crowding and Crypto mood widgets, and the Live Activities on the lock screen and in the Dynamic Island.
+`0xio-x-app/Live`, the widget extension: the Leverage odds, Money flow, Crowding, Crypto mood, Lend, Positions and Predict widgets, and the Live Activities on the lock screen and in the Dynamic Island.
 
 ### Config
 

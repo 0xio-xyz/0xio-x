@@ -78,7 +78,7 @@ struct PerpView: View {
         GeometryReader { geo in
             let w = geo.size.width - 32
             let narrow = w < 360
-            let rightW = w - 200 - 8
+            let rightW = Geo.length(w - 200 - 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -559,7 +559,7 @@ struct PerpChartP1: View {
                         if color == X.off, let lc = g.levelRows[r], c % 2 == 0 { color = lc }
                         cell(c, CGFloat(r * 4), color, a)
                     }
-                    let vh = k.map { max(1, Int(($0.volume / vmax * 10).rounded())) } ?? 0
+                    let vh = k.map { vmax > 0 && $0.volume.isFinite ? max(1, Int((min(1, $0.volume / vmax) * 10).rounded())) : 1 } ?? 0
                     for r in 0..<10 {
                         let lit = k != nil && 9 - r < vh
                         cell(c, CGFloat(167 + r * 4), lit ? ((k!.close >= k!.open) ? X.upDot : X.downDot) : X.off, lit ? 0.8 : 1)
@@ -616,7 +616,10 @@ struct PerpChartP1: View {
             for (l, r) in rows { levelRows[r] = l.kind == .liquidation || l.kind == .newLiquidation ? X.accent : X.ink }
         }
 
-        static func raw(_ p: Double, _ hi: Double, _ lo: Double) -> Int { Int(((1 - (p - lo) / (hi - lo)) * 39).rounded()) }
+        static func raw(_ p: Double, _ hi: Double, _ lo: Double) -> Int {
+            let f = (p - lo) / (hi - lo)
+            return f.isFinite ? Int(((1 - min(11, max(-10, f))) * 39).rounded()) : 20
+        }
         func yOf(_ p: Double) -> Int { max(0, min(39, Self.raw(p, hi, lo))) }
 
         func labels(digits: Int) -> [(kind: ChartLabel.Kind, text: String, y: CGFloat)] {
@@ -712,7 +715,7 @@ struct FundingP1: View {
             Canvas { ctx, _ in
                 for x in 0..<cols {
                     let v = x < hist.count ? hist[x] : 0
-                    let h = mx > 0 ? Int((abs(v) / mx * 6).rounded()) : 0
+                    let h = mx > 0 ? Int((Geo.unit(abs(v) / mx) * 6).rounded()) : 0
                     for y in 0..<13 {
                         let on = v >= 0 ? (y < 6 && 6 - y <= h) : (y > 6 && y - 6 <= h)
                         let mid = y == 6
@@ -789,12 +792,12 @@ struct PerpAccountTile: View {
             .frame(height: 64)
             .raised(18)
             VStack(spacing: 0) {
-                kv("Margin ratio", worst.map { "\(Int(($0.0 * 100).rounded()))%" } ?? "None")
+                kv("Margin ratio", worst.map { Format.apy($0.0, digits: 0) } ?? "None")
                 kv("To liquidation", worst.map { String(format: "%.1f%%", $0.1 * 100) } ?? "None")
                 HStack(spacing: 8) {
                     Text("Margin used").font(.x(14)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 2) { ForEach(0..<18, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < f * 18 ? X.ink : X.off).frame(width: 6, height: 6) } }
-                    Text("\(Int((f * 100).rounded()))%").font(.x(14, .medium)).monospacedDigit()
+                    Text(Format.apy(f, digits: 0)).font(.x(14, .medium)).monospacedDigit()
                 }
                 .frame(height: 30)
             }
@@ -841,7 +844,7 @@ struct PerpPositionCard: View {
             .padding(.top, 4)
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                 GridRow { kv("Size", Format.quantity(position.size, digits: a?.quantityDigits ?? 4) + " " + position.symbol); kv("Entry", Format.price(position.entry)); kv("Mark", Format.price(mark)) }
-                GridRow { kv("Liquidation", liq.map(Format.price) ?? "None", accent: true); kv("Margin", Format.usd(position.margin)); kv("Ratio", "\(Int((ratio * 100).rounded()))%") }
+                GridRow { kv("Liquidation", liq.map(Format.price) ?? "None", accent: true); kv("Margin", Format.usd(position.margin)); kv("Ratio", Format.apy(ratio, digits: 0)) }
             }
             if let jp = jupiter {
                 let triggers = model.perps.jupiter.triggers(jp)

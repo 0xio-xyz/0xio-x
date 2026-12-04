@@ -69,6 +69,14 @@ export function makeApns({ env, fetchImpl = fetch, now = () => Math.floor(Date.n
         'apns-priority': String(priority),
         'apns-expiration': String(now() + 600),
       }, payload),
+    alert: ({ env: e, bundle, token: deviceToken, payload, priority = 10, collapse }) =>
+      call(`${host(e).push}/3/device/${deviceToken}`, {
+        'apns-topic': bundle,
+        'apns-push-type': 'alert',
+        'apns-priority': String(priority),
+        'apns-expiration': String(now() + 3600),
+        ...(collapse ? { 'apns-collapse-id': collapse.slice(0, 64) } : {}),
+      }, payload),
     broadcast: ({ env: e, bundle, channel, payload, priority }) =>
       call(`${host(e).push}/4/broadcasts/apps/${bundle}`, {
         'apns-channel-id': channel,

@@ -50,7 +50,7 @@ struct MainView: View {
             .ignoresSafeArea(.keyboard)
         }
         #if DEBUG
-        .overlay { if let g = DebugScene.arg("-XGallery") { SignalGallery(kind: g) } }
+        .overlay { if let g = DebugScene.arg("-XGallery") { if g.hasPrefix("trade-") { TradeGallery(kind: g) } else { SignalGallery(kind: g) } } }
         .overlay {
             if let p = DragDemo.state.point {
                 GeometryReader { g in
@@ -63,8 +63,8 @@ struct MainView: View {
         #endif
         .sheet(item: $model.sheet) { route in
             SheetHost(route: route)
-                .presentationDetents(route.isChooser ? [.height(360)] : route.isMargin ? [.height(250)] : route.isPick ? [.medium] : route.isPredict ? [.height(model.predictSheetHeight)] : route.isCashTiles ? [.height(UIScreen.main.bounds.height < 700 ? 222 : 240)] : route.isCashSoon ? [.height(340)] : [.large])
-                .presentationDragIndicator(.hidden)
+                .presentationDetents(route.isChooser ? [.height(360)] : route.isMargin ? [.height(250)] : route.isPick ? [.medium] : route.isLendInfo ? [.height(model.lendInfoHeight)] : route.isPredict ? [.height(model.predictSheetHeight)] : route.isCashTiles ? [.height(UIScreen.main.bounds.height < 700 ? 222 : 240)] : route.isCashSoon ? [.height(340)] : [.large])
+                .presentationDragIndicator(route.isLendInfo ? .visible : .hidden)
                 .presentationCornerRadius(38)
                 .presentationBackground(X.sheet)
                 .environment(model)
@@ -85,6 +85,7 @@ extension SheetRoute {
     var isChooser: Bool { if case .chooser = self { true } else { false } }
     var isMargin: Bool { if case .margin = self { true } else { false } }
     var isPick: Bool { if case .collateralPick = self { true } else { false } }
+    var isLendInfo: Bool { if case .lendInfo = self { true } else { false } }
     var isCashSoon: Bool { self == .cashSoon || (!AppConfig.onRampLive && self == .cashOut) }
     var isCashTiles: Bool { !AppConfig.onRampLive && self == .cash }
     var isPredict: Bool { switch self { case .predict, .predictClaim, .predictTrade, .predictRedeem, .predictList: true; default: false } }

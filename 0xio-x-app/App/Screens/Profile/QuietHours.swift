@@ -48,7 +48,7 @@ struct QuietHours: View {
     func track(width w: CGFloat, from: Int, to: Int) -> some View {
         let x = { (m: Int) in CGFloat(QuietMath.position(m, width: w, inset: Self.inset)) }
         return ZStack(alignment: .topLeading) {
-            Capsule().fill(Color(hex: 0xE6E3DA)).frame(width: w - 2 * Self.inset, height: 22).offset(x: Self.inset, y: 22)
+            Capsule().fill(Color(hex: 0xE6E3DA)).frame(width: Geo.length(w - 2 * Self.inset), height: 22).offset(x: Self.inset, y: 22)
             ForEach(Array(QuietMath.parts(from: from, to: to).enumerated()), id: \.offset) { _, r in
                 Capsule().fill(X.ink).frame(width: max(22, x(r.upperBound) - x(r.lowerBound)), height: 22).offset(x: x(r.lowerBound), y: 22)
             }

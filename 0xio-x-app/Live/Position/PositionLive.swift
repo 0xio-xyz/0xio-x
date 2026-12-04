@@ -90,7 +90,12 @@ struct LiveLabels: View {
 struct PositionLive: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PositionActivity.self) { ctx in
-            if ctx.state.odds != nil {
+            if ctx.state.pnl != nil {
+                PositionLockNew(s: ctx.state, symbol: ctx.attributes.symbol)
+                .activityBackgroundTint(T.dark)
+                .activitySystemActionForegroundColor(L.paper)
+                .widgetURL(url(ctx.attributes.symbol))
+            } else if ctx.state.odds != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     SignalTitle(key: ctx.attributes.symbol, title: ctx.state.title.replacingOccurrences(of: "-PERP", with: ""))
                     PositionOddsBody(symbol: ctx.attributes.symbol, s: ctx.state)
@@ -108,6 +113,7 @@ struct PositionLive: Widget {
             }
         } dynamicIsland: { ctx in
             let s = ctx.state
+            if s.pnl != nil { return tradeIsland(ctx.attributes.symbol, s) }
             if s.odds != nil { return oddsIsland(ctx.attributes.symbol, s) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
@@ -131,6 +137,20 @@ struct PositionLive: Widget {
             .widgetURL(url(ctx.attributes.symbol))
             .keylineTint(L.value)
         }
+    }
+
+    func tradeIsland(_ symbol: String, _ s: LiveRisk) -> DynamicIsland {
+        DynamicIsland {
+            DynamicIslandExpandedRegion(.bottom) { PositionExpandedNew(s: s, symbol: symbol) }
+        } compactLeading: {
+            PerpLead(symbol: symbol, text: PerpText.lev(s))
+        } compactTrailing: {
+            PositionCompactTrailing(s: s)
+        } minimal: {
+            PositionMinimal(s: s)
+        }
+        .widgetURL(url(symbol))
+        .keylineTint(s.risky ? T.red : T.value)
     }
 
     func oddsIsland(_ symbol: String, _ s: LiveRisk) -> DynamicIsland {

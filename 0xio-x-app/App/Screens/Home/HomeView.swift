@@ -108,7 +108,7 @@ struct PositionCard: View {
                 }
                 GeometryReader { g in
                     Capsule().fill(X.off).overlay(alignment: .leading) {
-                        Capsule().fill(X.accent).frame(width: g.size.width * min(1, max(0.04, dist * 2)))
+                        Capsule().fill(X.accent).frame(width: Geo.share(max(0.04, Geo.unit(dist * 2)), of: g.size.width))
                             .animation(X.easeOut, value: dist)
                     }
                 }
@@ -148,7 +148,7 @@ struct HealthBar: View {
     var body: some View {
         GeometryReader { g in
             Capsule().fill(X.off).overlay(alignment: .leading) {
-                Capsule().fill(HealthStyle.color(health)).frame(width: g.size.width * HealthStyle.width(health))
+                Capsule().fill(HealthStyle.color(health)).frame(width: Geo.share(HealthStyle.width(health), of: g.size.width))
             }
         }
         .frame(height: 6)

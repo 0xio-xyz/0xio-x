@@ -35,8 +35,6 @@ public struct MockMarketProvider: MarketProvider {
 
     public func history(for scope: Scope, range: HistoryRange) async throws -> [Double] { HistoryShape.relative(range) }
 
-    public static let volume24h = 1_240_700_000.0
-
     public static let address = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
 
     public static let catalog = Catalog(

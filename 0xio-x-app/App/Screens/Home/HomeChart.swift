@@ -111,8 +111,8 @@ struct HomeTotal: View {
 }
 
 enum CH2 {
-    static func draw(_ g: GraphicsContext, _ size: CGSize, _ a: [Double], scrub: Double?, pulse: Double) {
-        let w = size.width, h = size.height
+    static func draw(_ g: GraphicsContext, _ size: CGSize, _ series: [Double], scrub: Double?, pulse: Double) {
+        let a = series.filter(\.isFinite), w = Geo.length(size.width), h = Geo.length(size.height)
         let cols = Int((w + 1) / 4), rows = Int((h + 1) / 4)
         guard cols > 1, rows > 3 else { return }
         let x0 = ((w - (CGFloat(cols) * 4 - 1)) / 2).rounded()
@@ -122,10 +122,10 @@ enum CH2 {
         guard a.count >= 2 else { for c in 0..<cols { dot(c, 0, X.off) }; return }
         let m = HistoryShape.resample(a, columns: cols)
         let lo = m.min() ?? 0, hi = m.max() ?? 1, top = max(1, rows - 3)
-        let rr = m.map { hi - lo < 1e-12 ? top / 2 : Int((($0 - lo) / (hi - lo) * Double(top)).rounded()) }
+        let rr = m.map { hi - lo < 1e-12 ? top / 2 : Geo.row($0, lo: lo, hi: hi, rows: top + 1) }
         let up = (a.last ?? 0) >= (a.first ?? 0)
         let tone = up ? X.up : X.down, fill = (up ? X.up : X.down).opacity(0.2)
-        let sc = scrub.map { Int(($0 * Double(cols - 1)).rounded()) } ?? -1
+        let sc = scrub.map { Int((Geo.unit($0) * Double(cols - 1)).rounded()) } ?? -1
         for c in 0..<cols {
             let faded = sc >= 0 && c > sc, r0 = rr[c], r1 = c > 0 ? rr[c - 1] : r0
             for r in 0..<min(r0, r1) where (r + c) % 2 == 0 { dot(c, r, faded ? X.off : fill) }

@@ -208,11 +208,12 @@ struct StepPick: View {
     let value: String
     let step: (Int) -> Void
     var by = 1
+    var width: CGFloat?
 
     var body: some View {
         HStack(spacing: 2) {
             Button { step(-by) } label: { Text("−").font(.x(20, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Lower")
-            Text(value).font(.x(15, .bold)).monospacedDigit().frame(minWidth: 44)
+            Text(value).font(.x(15, .bold)).monospacedDigit().lineLimit(1).frame(width: width).frame(minWidth: 44)
             Button { step(by) } label: { Text("+").font(.x(20, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Higher")
         }
         .foregroundStyle(X.ink)

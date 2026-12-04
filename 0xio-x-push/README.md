@@ -2,7 +2,9 @@
 
 The Live Activity sender behind the 0xio X islands: Leverage odds, Crowding and Solana money flow. Every minute it reads the prices Worker (odds each minute, crowding and flow on alternate minutes), decides what changed enough to be worth a push, and sends APNs Live Activity updates: broadcasts on channels for the market islands, and device pushes for a user's own position.
 
-It is a plain JavaScript Cloudflare Worker with no runtime dependencies, one D1 database (`0xio-x-push`) and a cron trigger. All market data comes from CoinGecko through `0xio-x-prices` (`/v1/odds`, `/v1/crowding`, `/v1/flow`).
+It also watches each registered wallet (network plus address): lend health and Earn rates, perp liquidation distance, Jupiter keeper, take profit and stop loss results, Velocity order fills, Predict and World results, and starts the Predict countdown by push.
+
+It is a plain JavaScript Cloudflare Worker with no runtime dependencies, one D1 database (`0xio-x-push`) and a cron trigger. Market data comes from CoinGecko through `0xio-x-prices` (`/v1/odds`, `/v1/crowding`, `/v1/flow`, `/v1/prices`); chain accounts, lend markets and World markets come from `0xio-x-rpc`.
 
 ## Install
 
@@ -29,12 +31,12 @@ App routes take `Authorization: Bearer <Privy access token>`.
 | --- | --- | --- |
 | `GET /v1/channels?bundle=&env=` | | the broadcast channel ids, `{"channels": {"odds:SOL:10": "<id>", ...}}`, no auth |
 | `POST /v1/register` | position: `{"kind":"position","device","bundle","env","network","address","position","asset","side","leverage","entry","liq","notional","title","activity_token","start_token"}`; market: `{"kind":"market","device","bundle","env","asset","leverage","side","start_token"}` | store a Live Activity token (at least one token; at most 20 position rows per user) |
-| `POST /v1/register` (live) | `alerts`: `{"kind":"alerts","device","bundle","env","network","address","alert_token","levels","amounts","quiet","tz"}`; `lend`: `holdings` (symbol, amount, borrowed, stable, weight), `net_apy`, `activity_token`; `predict`: `held` (market, name, end_ts, yes, no); `keeper`: `request`, `position`, `size_before`, `symbol`, `name` | alert levels and what to watch, keyed by network, address and device (keeper rows by request too, at most 10 per user) |
-| `POST /v1/unregister` | `{"kind":"position"\|"market"\|"alerts"\|"lend"\|"predict"\|"keeper"\|"all","device", ...}` | remove the caller's rows |
+| `POST /v1/register` (live) | `alerts`: `{"kind":"alerts","device","bundle","env","network","address","alert_token","levels","amounts","quiet","tz"}`; `lend`: `holdings` (symbol, amount, borrowed, stable, weight, reserve), `net_apy`, `activity_token`; `predict`: `held` (market or ticker, name, end_ts, yes, no, chance), `start_token`, `running`; `keeper`: `request`, `position`, `size_before`, `symbol`, `name`, `change`; `trigger`: `request`, `position`, `symbol`, `name`, `side`, `order`, `price`, `entry`, `size_before`; `velocity`: `account`, `markets`, `cancelled` | alert levels and what to watch, keyed by network, address and device (keeper and trigger rows by request too; at most 10 keeper and 20 trigger rows per user) |
+| `POST /v1/unregister` | `{"kind":"position"\|"market"\|"alerts"\|"lend"\|"predict"\|"keeper"\|"trigger"\|"velocity"\|"all","device", ...}` | remove the caller's rows |
 | `POST /admin/channels`, `/admin/channels/import` | `{"bundle","env"}` | create or import channels, admin token |
 | `GET /health` | | whether the APNs key is set |
 
-Activity types (`OddsActivity`, `PositionActivity`, `CrowdingActivity`, `FlowActivity`) carry `asOf` as Unix seconds. Answers are `200 ok`, `400 invalid`, `401 unauthorized`, `403 forbidden` (the row belongs to another user) and `409 limit`.
+The full app contract is in `API.md`. Activity types (`OddsActivity`, `PositionActivity`, `CrowdingActivity`, `FlowActivity`, `LendActivity`, `PredictActivity`) carry `asOf` as Unix seconds. Answers are `200 ok`, `400 invalid`, `401 unauthorized`, `403 forbidden` (the row belongs to another user) and `409 limit`.
 
 ## Deploy
 
@@ -55,10 +57,14 @@ Then create the broadcast channels once per bundle and environment (see Channels
  0xio-x-prices                        push worker (cron every minute)                     APNs
 +--------------+   service binding  +-------------------------------+   HTTP/2     +------------------------+
 | /v1/odds     | -----------------> | decide.js   what changed      | -----------> | /4/broadcasts/apps/..  |
-| /v1/crowding |                    | apns.js     ES256 JWT, send   |              | /3/device/<token>      |
-| /v1/flow     |                    | index.js    routes, tick      |              +------------------------+
-+--------------+                    +-------------------------------+
-                                       |  D1 0xio-x-push: channels, state, positions, markets
+| /v1/crowding |                    | live.js     user alerts       |              | /3/device/<token>      |
+| /v1/flow     |                    | chain.js    account layouts   |              +------------------------+
+| /v1/prices   |                    | apns.js     ES256 JWT, send   |
++--------------+                    | index.js    routes, tick      |
+ 0xio-x-rpc                         +-------------------------------+
++---------------------------+          ^  D1 0xio-x-push: channels, state, positions, markets, alerts, lend,
+| /mainnet getMultipleAccts | ---------+     predict, keeper, triggers, velocity, rates
+| /v1/lend  /v1/world/...   |
  0xio X app  -- Bearer Privy JWT -->  /v1/register  /v1/unregister  /v1/channels
  owner       -- Bearer ADMIN_TOKEN -> /admin/channels  /admin/channels/import
 ```
@@ -86,12 +92,16 @@ Same maths and copy as XKit `Live/LiveWatch.swift` and `Signals/Alerts.swift`. L
 
 | Watch | Source each minute | Alert |
 | --- | --- | --- |
-| Lend health | registered holdings times `/v1/prices` (stables at 1), one feed call when any lend row exists | under warning once per 6 h, under critical every 2 h; the health Live Activity gets an update when health moves 0.01 |
+| Lend health | registered holdings times `/v1/prices` (stables at 1), one feed call when any lend or trigger row exists | under warning once per 6 h, under critical every 2 h; the health Live Activity gets an update when health moves 0.01 or net APY 0.05 points, with the live net APY and Earn APY |
+| Earn rate | `/v1/lend` lists the reserves; their accounts give Earn and Borrow APY (Kamino curve, `chain.js`), refreshed every 10 min into `rates` | a held deposit's Earn APY moves by `rate_move` from the last alerted base, at most once a day, naming a better reserve when there is one |
 | Perp distance | position rows and the odds feed price | entering the first and second level, at most every 30 min, half a point of hysteresis |
-| Jupiter keeper | `getMultipleAccounts` on request and position through the rpc Worker, rows 45 s to 15 min old | filled when the request closed and the position grew, else not filled |
-| Predict | `getMultipleAccounts` on held markets | resolved (won, lost, or settled for a pair), stuck pairs after the redeem level then every 30 days |
+| Jupiter keeper | request and position accounts, rows up to 15 min old | open: filled when the request closed and the position grew; close (`change` or the request's own flag): filled when it shrank |
+| Jupiter take profit, stop loss | request and position accounts of each `trigger` row | request closed and position shrank with the mark within 0.5% of the trigger: filled (alert, the position activity ends or drops that level); shrank with the mark away: a close in the app, nothing sent; unchanged: cancelled |
+| Velocity orders | the registered User account (its authority must be the wallet) | an order that left the book filled when its market's position moved its way (the order nearest the realised exit price wins); otherwise a trigger cancel or a limit expiry; other orders cancelled when a position closed stay silent |
+| Predict | held market accounts | resolved (won, lost, or settled for a pair), stuck pairs after the redeem level then every 30 days |
+| Predict countdown | held markets (chain end time for Predict, `/v1/world/market/{ticker}` for World) | push to start of `PredictActivity` once per market, `lead_hours` before the soonest close; never over a countdown the app says is running |
 
-Not watched on the server: the Earn rate move (needs reserve rates, the app checks it on refresh), the Predict countdown start (no push to start token for it; the app starts it on open or background refresh) and take profit or stop loss fills (the app reads them from the closed position).
+All reads go through the rpc Worker binding: account reads in up to 3 `getMultipleAccounts` calls of 100 keys, World reads (at most 3 a run) with the country Cloudflare saw when the app registered, so the rpc Worker's region rule still applies. A World read that fails or is refused starts nothing.
 
 ## Free plan
 
@@ -99,7 +109,7 @@ The Worker fits the Workers Free plan.
 
 | Limit (Free) | Use per cron run |
 | --- | --- |
-| 50 subrequests (fetch, D1; a D1 batch is one) | 2 feed calls (odds every minute, crowding on even minutes, flow on odd minutes), 3 to 4 D1 reads, 1 D1 batch, a margin of 4 for an APNs token retry, and up to 40 pushes |
+| 50 subrequests (fetch, D1; a D1 batch is one) | 2 feed calls (odds every minute, crowding on even minutes, flow on odd minutes), `/v1/prices`, up to 3 account reads, 2 lend calls every 10 min, up to 3 World reads, 3 to 4 D1 reads, 1 D1 batch, a margin of 4 for an APNs token retry; pushes get what is left, at most 40 |
 | 10 ms CPU | 2 to 5 ms warm in Node with 26 channels and 200 positions, D1 included; the JWT is signed once per 50 minutes (0.08 ms). A cold isolate measured 45 ms in Node, which is JIT warm up; check `cpuTime` in the logs after deploy |
 | D1: 100,000 rows written, 5 million read a day | at most 13 state rows and 40 position rows a run; typically under 35,000 rows written a day with 200 positions; reads about (39 + positions) rows a minute |
 | Cron triggers | 1 of the account's 5 |
@@ -117,7 +127,10 @@ Thirteen per bundle and environment: `odds:{BTC,ETH,SOL}:{5,10,20}`, `crowding:{
 - `channels`: name, bundle, environment, APNs channel id.
 - `state`: last content pushed per channel name, when, and the last alert.
 - `positions`: one row per network, address, position and device, with the Privy user id, bundle, environment, asset, side, leverage, entry, liquidation price, notional, title, activity token, push to start token and the last content sent.
-- `alerts`, `lend`, `predict`, `keeper`: per network, address and device, the alert token and levels, lend holdings (symbols and amounts only), held Predict markets and pending keeper requests, plus the last alert state.
+- `alerts`, `lend`, `predict`, `keeper`: per network, address and device, the alert token and levels, lend holdings (symbols, amounts and reserves only) with the Earn rate base, held Predict and World markets with the countdown push to start token, the countdowns already started and the two letter country of the registering request (for the World region rule), and pending keeper requests, plus the last alert state.
+- `triggers`: per network, address, device and Jupiter request, the take profit or stop loss level, entry and position size.
+- `velocity`: per network, address and device, the Velocity User account, market names and the last orders and positions read.
+- `rates`: per network and reserve, the reserve name, Earn and Borrow APY and when they were read.
 - `markets`: per device and market (asset, leverage, side), the push to start token and the last start.
 
 Rows are owned by the Privy user that registered them; another user gets `403`. No emails, names or balances are stored.

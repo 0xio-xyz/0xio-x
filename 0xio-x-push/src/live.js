@@ -1,4 +1,4 @@
-// Lend health, perp liquidation distance, Jupiter keeper results and Predict resolution, with the user's own levels.
+// Lend health and Earn rates, perp liquidation distance, Jupiter keeper and trigger results, Velocity orders, Predict resolution and countdown, with the user's own levels.
 // Same maths and copy as XKit (Live/LiveLevels.swift, Live/LiveWatch.swift, Signals/Alerts.swift); keep them in step.
 
 export const BOUNDS = {
@@ -40,7 +40,9 @@ export const fmt = {
   usd: (v, d = 2) => (Math.abs(v) < 0.5 * 10 ** -d ? '$0' : (v < 0 ? '-$' : '$') + group(Math.abs(v), d)),
   price: (p) => fmt.usd(p, p >= 10000 ? 0 : p >= 1 ? 2 : 4),
   pct1: (d) => (Math.max(0, d) * 100).toFixed(1) + '%',
-  qty: (q) => group(q, 2).replace(/\.?0+$/, ''),
+  qty: (q, d = 2) => group(q, d).replace(/\.?0+$/, ''),
+  apy: (x) => (Math.abs(x * 100) < 0.005 ? '0%' : (x < 0 ? '-' : '') + Math.abs(x * 100).toFixed(2) + '%'),
+  signed: (v) => (Math.abs(v) < 0.005 ? '$0' : (v < 0 ? '-$' : '+$') + group(Math.abs(v), 2)),
 };
 
 export function health(holdings, prices) {
@@ -181,4 +183,149 @@ export function quiet(row, t) {
 
 export function alertPayload(a, t, isQuiet) {
   return { aps: { alert: { title: a.title, body: a.body }, 'thread-id': a.thread ?? 'live', 'interruption-level': isQuiet ? 'passive' : 'active', ...(isQuiet ? {} : { sound: 'default' }), timestamp: t } };
+}
+
+// Earn rate move: XKit RateWatch. A deposit's rate is compared with the base it had when last alerted, at most one alert a day.
+export const RATE_GAP_S = 86400;
+
+export function checkRate(w, supplied, l, t) {
+  const keys = new Set(supplied.map((s) => s.key));
+  const base = Object.fromEntries(Object.entries(w?.base ?? {}).filter(([k]) => keys.has(k)));
+  let at = w?.at ?? null, hit = null;
+  for (const s of supplied) {
+    if (!Number.isFinite(s.apy)) continue;
+    const b = base[s.key];
+    if (b == null) {
+      base[s.key] = s.apy;
+      continue;
+    }
+    if (hit || Math.abs(s.apy - b) < l.rate_move - 1e-12 || (at != null && t - at < RATE_GAP_S)) continue;
+    hit = { key: s.key, symbol: s.symbol, apy: s.apy, was: b };
+  }
+  if (!hit || !l.rate || !l.lend) return { state: { base, at }, hit: null };
+  base[hit.key] = hit.apy;
+  at = t;
+  return { state: { base, at }, hit };
+}
+
+export function rateCopy(h, best) {
+  const tail = best && best.apy > h.apy ? ` ${best.symbol} earns ${fmt.apy(best.apy)} today.` : '';
+  return { key: 'rate-' + h.symbol, title: `${h.symbol} now earns ${fmt.apy(h.apy)}`, body: `${h.apy < h.was ? 'Down' : 'Up'} from ${fmt.apy(h.was)}.${tail}` };
+}
+
+// KaminoPosition.netAPY: earned on deposits minus paid on borrows, over the deposited value. Null until every holding has a rate.
+export function lendRates(holdings, prices, rateOf) {
+  let dep = 0, earn = 0, paid = 0;
+  for (const h of holdings) {
+    const p = h.stable ? 1 : prices?.[h.symbol]?.price, r = rateOf(h);
+    if (!(p > 0) || !r) return null;
+    const v = h.amount * p;
+    if (h.borrowed) paid += v * r.borrow;
+    else (dep += v), (earn += v * r.supply);
+  }
+  return dep > 0 ? { net: (earn - paid) / dep, earn: earn / dep } : null;
+}
+
+// Predict countdown: XKit PredictWatch.countdown, started by push lead_hours before the soonest held market closes.
+export function countdownPick(held, l, t, skip) {
+  if (!l.predict) return null;
+  const lead = l.lead_hours * 3600;
+  return held.filter((h) => t < h.end_ts && t >= h.end_ts - lead && !skip.has(h.id)).sort((a, b) => a.end_ts - b.end_ts)[0] ?? null;
+}
+
+export function countdownState(h, chance, t) {
+  const side = h.yes >= h.no ? 'yes' : 'no', shares = side === 'yes' ? h.yes : h.no;
+  return { name: h.name, chance, side, shares, value: Math.round((h.yes * chance + h.no * (1 - chance)) * 100) / 100, endTS: h.end_ts, phase: 'open', claim: 0, amounts: true, asOf: t };
+}
+
+export function countdownCopy(h, t) {
+  const hours = Math.max(1, Math.ceil((h.end_ts - t) / 3600));
+  return { title: shortName(h.name), body: hours === 1 ? 'Closes in 1 hour.' : `Closes in ${hours} hours.` };
+}
+
+export function predictStart(state, t, attributes, alert, isQuiet) {
+  return { aps: { timestamp: t, event: 'start', 'content-state': state, 'stale-date': state.endTS, 'attributes-type': 'PredictActivity', attributes,
+    alert: { ...alert, ...(isQuiet ? {} : { sound: 'default' }) } } };
+}
+
+export function end(state, t) {
+  return { aps: { timestamp: t, event: 'end', 'content-state': state, 'dismissal-date': t + 15 * 60 } };
+}
+
+// Jupiter keeper for a decrease: filled when the request closed and the position shrank. The position keeps its entry price, so no fill price is shown.
+export function closeResult(row, requestData, position) {
+  if (requestData) return null;
+  const size = position?.size ?? 0;
+  if (size < row.size_before - 0.5) return { filled: true, closed: size < 0.5, title: 'Closed ' + row.name, body: 'Filled.' };
+  return { filled: false, title: 'Order not filled', body: 'The keeper did not fill it. Your position is unchanged.' };
+}
+
+const triggerName = (k) => (k === 'tp' ? 'Take profit' : 'Stop loss');
+const pnl = (side, size, entry, px) => (side === 'long' ? 1 : -1) * size * (px - entry);
+
+// Jupiter take profit or stop loss: the request closes when the keeper fills it or when it is cancelled. Copy as XKit AlertEvent.trigger.
+// A shrink while the mark is away from the trigger is the user closing in the app; nothing is sent then.
+export function triggerResult(row, requestData, position, mark) {
+  if (requestData) return null;
+  const size = position?.size ?? 0;
+  const key = (row.kind === 'tp' ? 'tp-' : 'sl-') + row.symbol;
+  if (size < row.size_before - 0.5) {
+    if (!(mark > 0)) return { wait: true };
+    const up = (row.kind === 'tp') === (row.side === 'long');
+    if (up ? mark < row.price * 0.995 : mark > row.price * 1.005) return { silent: true, closed: size < 0.5 };
+    const closedUsd = Math.min(row.size_before - size, row.size_before);
+    return { filled: true, closed: size < 0.5, key, title: `${triggerName(row.kind)} at ${fmt.price(row.price)}`, body: `Closed ${row.name} for ${fmt.signed(pnl(row.side, closedUsd / row.entry, row.entry, row.price))}.` };
+  }
+  return { filled: false, key, title: `${triggerName(row.kind)} cancelled`, body: `${row.name} at ${fmt.price(row.price)}.` };
+}
+
+// Velocity: orders and positions from the User account, diffed against the last read. An order that left the book filled when its
+// market's position moved its way, else it was cancelled or expired. Orders the app cancelled itself are in `ignore`.
+export const IGNORE_S = 10 * 60;
+
+export function velocityEvents(watch, user, markets, t) {
+  const next = { o: user.orders, p: user.perp, ign: Object.fromEntries(Object.entries(watch?.ign ?? {}).filter(([, at]) => t - at < IGNORE_S)) };
+  if (!watch?.o) return { watch: next, events: [] };
+  const gone = Object.entries(watch.o).filter(([id]) => !user.orders[id] && next.ign[id] == null).map(([, o]) => o);
+  const events = [];
+  for (const m of new Set(gone.map((o) => o.m))) {
+    const mk = markets[m] ?? {}, symbol = mk.symbol ?? 'PERP';
+    const was = watch.p?.[m] ?? { base: 0, quote: 0, entry: 0 }, now = user.perp[m] ?? { base: 0, quote: 0, entry: 0 };
+    const db = now.base - was.base, exit = db ? (Math.abs(now.quote - was.quote) / Math.abs(db)) * 1e9 : 0;
+    const price = (o) => (o.k === 2 || o.k === 3 ? o.tp : o.p);
+    const fill = gone.filter((o) => o.m === m && db * (o.short ? -1 : 1) > 0).sort((a, b) => Math.abs(price(a) - exit) - Math.abs(price(b) - exit))[0];
+    const name = mk.name || `${symbol} ${was.base < 0 ? 'short' : 'long'}`;
+    for (const o of gone.filter((x) => x.m === m)) {
+      const trigger = o.k === 2 || o.k === 3, kind = trigger ? (o.short === o.above ? 'tp' : 'sl') : null;
+      if (o === fill && trigger) {
+        const px = o.tp / 1e6, size = Math.min(Math.abs(was.base), Math.abs(db)) / 1e9;
+        const entry = was.base ? Math.abs(was.entry) / 1e6 / (Math.abs(was.base) / 1e9) : px;
+        events.push({ market: m, closed: now.base === 0, trigger: kind, key: kind + '-' + symbol, title: `${triggerName(kind)} at ${fmt.price(px)}`,
+          body: `Closed ${name} for ${fmt.signed(pnl(was.base < 0 ? 'short' : 'long', size, entry, px))}.` });
+      } else if (o === fill) {
+        events.push({ market: m, closed: now.base === 0, key: 'fill-' + symbol, title: `${o.short ? 'Short' : 'Long'} ${symbol} filled`, body: `${fmt.qty(Math.abs(db) / 1e9, 4)} ${symbol} at ${fmt.usd(o.p / 1e6)}` });
+      } else if (fill && now.base === 0) {
+        continue;
+      } else if (trigger) {
+        events.push({ market: m, closed: false, key: kind + '-' + symbol, title: `${triggerName(kind)} cancelled`, body: `${name} at ${fmt.price(o.tp / 1e6)}.` });
+      } else if (o.k === 1 && o.mx > 0 && t >= o.mx) {
+        events.push({ market: m, closed: false, key: 'fail-' + symbol, title: `${symbol} limit not filled`, body: `Expired at ${fmt.usd(o.p / 1e6)}` });
+      }
+    }
+  }
+  return { watch: next, events };
+}
+
+// World market from the rpc Worker's /v1/world/market/{ticker}: closeTime in seconds, prices 0 to 1. Same as XKit World/World.swift.
+export function worldMarket(m) {
+  if (!m || typeof m !== 'object') return null;
+  const n = (v) => {
+    const x = typeof v === 'string' ? Number(v) : v;
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1 ? x : null;
+  };
+  const mid = (b, a) => (b != null && a != null ? (b + a) / 2 : b ?? a);
+  const y = mid(n(m.yesBid), n(m.yesAsk)), no = mid(n(m.noBid), n(m.noAsk));
+  const close = Number(m.closeTime);
+  const yes = y != null ? y : no != null ? 1 - no : null;
+  return { live: m.status === 'active', closeTS: Number.isFinite(close) && close > 0 ? (close > 1e12 ? Math.floor(close / 1000) : close) : null, yes: yes == null ? null : Math.round(yes * 1e6) / 1e6 };
 }

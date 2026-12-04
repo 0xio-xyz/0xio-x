@@ -58,6 +58,11 @@ final class PrivyAuthService: AuthService {
         do { _ = try await privy.passkey.link(relyingParty: relyingParty, displayName: displayName) } catch { throw Self.map(error) }
     }
 
+    func passkeyCount() async -> Int? {
+        guard case .authenticated(let user) = await privy.getAuthState() else { return nil }
+        return user.linkedAccounts.filter { if case .passkey = $0 { true } else { false } }.count
+    }
+
     func hasPasskey() async -> Bool {
         guard case .authenticated(let user) = await privy.getAuthState() else { return false }
         return user.linkedAccounts.contains { if case .passkey = $0 { true } else { false } }

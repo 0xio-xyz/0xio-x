@@ -100,7 +100,7 @@ struct OddsCompactLeading: View {
     var body: some View {
         HStack(spacing: 4) {
             Coin(key: asset, size: 20)
-            Text(text).font(.system(size: 13, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+            Text(text).font(.ts(13, strong: true)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: 52, alignment: .leading)
     }
@@ -110,7 +110,7 @@ struct OddsCompactTrailing: View {
     let odds: Double
     let level: OddsLevel
     var body: some View {
-        Text(OddsMath.percent(odds)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(level.number).lineLimit(1).fixedSize()
+        Text(OddsMath.percent(odds)).font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(level.number).lineLimit(1).fixedSize()
             .padding(.horizontal, level == .hi ? 6 : 0)
             .frame(height: 24)
         .background { if level == .hi { Capsule().fill(S.red) } }
@@ -135,7 +135,7 @@ struct OddsTabs: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(SignalChannel.assets.sorted { $0 == "SOL" ? true : $1 == "SOL" ? false : $0 < $1 }, id: \.self) { a in
-                let t = Text(a).font(.system(size: 13, weight: .bold)).lineLimit(1).fixedSize()
+                let t = Text(a).font(.ts(13, strong: true)).lineLimit(1).fixedSize()
                     .foregroundStyle(.white.opacity(a == asset ? 1 : 0.7))
                     .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 28)
                     .background { if a == asset { Capsule().fill(.white.opacity(0.18)) } }
@@ -161,10 +161,10 @@ struct OddsGrid: View {
                 Text("Long").padding(.leading, 10)
                 Text("Short").padding(.leading, 10)
             }
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(island.label)
+            .font(.ts(13, strong: true)).foregroundStyle(island.label)
             ForEach(OddsMath.leverages, id: \.self) { l in
                 GridRow {
-                    Text("\(l)x").font(.system(size: 14, weight: .bold)).foregroundStyle(.white).frame(width: 30, alignment: .leading)
+                    Text("\(l)x").font(.ts(14, strong: true)).foregroundStyle(.white).frame(width: 30, alignment: .leading)
                     box(l, .long)
                     box(l, .short)
                 }
@@ -177,7 +177,7 @@ struct OddsGrid: View {
         let lv = island == .hi ? OddsLevel.lo : (r?.level ?? .lo)
         let on = l == leverage && s == side
         let v = HStack(spacing: 8) {
-            Text(r.map { OddsMath.percent($0.odds) } ?? " ").font(.system(size: 15, weight: .bold)).monospacedDigit()
+            Text(r.map { OddsMath.percent($0.odds) } ?? " ").font(.ts(15, strong: true)).monospacedDigit()
                 .foregroundStyle(lv.number).lineLimit(1).fixedSize().frame(width: 52, alignment: .leading)
             Cells(fraction: (r?.odds ?? 0) * 2, count: 6, on: lv.lit, off: island.unlit, height: 6)
         }
@@ -195,7 +195,7 @@ struct OddsHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Coin(key: asset, size: 22)
-            Text("Liq odds 24h").font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+            Text("Liq odds 24h").font(.ts(15, strong: true)).foregroundStyle(.white).lineLimit(1)
             Spacer(minLength: 4)
             if tabs { OddsTabs(asset: asset, link: link) }
         }
@@ -243,15 +243,15 @@ struct OddsLockWidget: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
-                Text(title).font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.ts(14, strong: true)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
-                Text(OddsMath.percent(odds)).font(.system(size: 14, weight: .bold)).monospacedDigit().fixedSize()
+                Text(OddsMath.percent(odds)).font(.ts(14, strong: true)).monospacedDigit().fixedSize()
                     .foregroundStyle(level == .lo ? Color.primary : S.pink)
             }
             Spacer(minLength: 0)
             Cells(fraction: odds * 2, count: 14, on: level == .lo ? Color.primary : S.pink, off: Color.primary.opacity(0.28), height: 6)
             Spacer(minLength: 0)
-            Text(SignalFormat.sigma(away, 1) + " away").font(.system(size: 12)).opacity(0.8).frame(maxWidth: .infinity, alignment: .trailing).lineLimit(1)
+            Text(SignalFormat.sigma(away, 1) + " away").font(.ts(12)).opacity(0.8).frame(maxWidth: .infinity, alignment: .trailing).lineLimit(1)
         }
     }
 }
@@ -262,7 +262,7 @@ struct IslandTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Coin(key: key, size: 20)
-            Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+            Text(title).font(.ts(15, strong: true)).foregroundStyle(.white).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 22)
@@ -276,9 +276,9 @@ struct HeroRow: View {
     var red = false
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(label).font(.system(size: 15)).foregroundStyle(.white.opacity(red ? 0.82 : 0.7)).lineLimit(1)
+            Text(label).font(.ts(15)).foregroundStyle(.white.opacity(red ? 0.82 : 0.7)).lineLimit(1)
             Spacer(minLength: 6)
-            Text(value).font(.system(size: 28, weight: .bold)).monospacedDigit().foregroundStyle(red ? .white : color).lineLimit(1).fixedSize()
+            Text(value).font(.ts(28, strong: true)).monospacedDigit().foregroundStyle(red ? .white : color).lineLimit(1).fixedSize()
                 .contentTransition(.numericText())
                 .padding(.horizontal, red ? 8 : 0)
                 .background { if red { Capsule().fill(S.red) } }
@@ -298,7 +298,7 @@ struct PairRow: View {
             Text(b.0).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
             Text(b.1).bold().fixedSize()
         }
-        .font(.system(size: 14)).monospacedDigit().foregroundStyle(.white)
+        .font(.ts(14)).monospacedDigit().foregroundStyle(.white)
         .frame(height: 18)
     }
 }
@@ -337,9 +337,9 @@ struct WidgetHead: View {
     var credit = true
     var body: some View {
         HStack(spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .bold)).foregroundStyle(S.muted).lineLimit(1)
+            Text(label).font(.ts(13, strong: true)).foregroundStyle(S.muted).lineLimit(1)
             Spacer(minLength: 4)
-            if credit { Text("Data by CoinGecko API").font(.system(size: 11, weight: .semibold)).foregroundStyle(S.muted).lineLimit(1).fixedSize() }
+            if credit { Text("Data by CoinGecko API").font(.ts(11, strong: true)).foregroundStyle(S.muted).lineLimit(1).fixedSize() }
         }
         .frame(height: 20)
     }
@@ -355,16 +355,16 @@ struct OddsWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Coin(key: asset, size: 18)
-                Text("\(asset) \(leverage)x").font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text("\(asset) \(leverage)x").font(.ts(15, strong: true)).lineLimit(1)
             }
             .frame(height: 20)
             ForEach(side.sides, id: \.self) { s in
                 let r = data?.result(leverage: leverage, side: s, thresholds: thresholds), lv = r?.level ?? .lo
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text(s == .long ? "Long" : "Short").font(.system(size: 15)).foregroundStyle(S.muted)
+                        Text(s == .long ? "Long" : "Short").font(.ts(15)).foregroundStyle(S.muted)
                         Spacer(minLength: 4)
-                        Text(r.map { OddsMath.percent($0.odds) } ?? " ").font(.system(size: 22, weight: .bold)).monospacedDigit()
+                        Text(r.map { OddsMath.percent($0.odds) } ?? " ").font(.ts(22, strong: true)).monospacedDigit()
                             .foregroundStyle(lv.paperNumber).lineLimit(1).fixedSize()
                     }
                     Cells(fraction: (r?.odds ?? 0) * 2, count: 10, on: lv.paperLit, height: 6)
@@ -392,7 +392,7 @@ struct FlowWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             WidgetHead(label: "Net flow " + window.label + (scope == .stocks ? " on stocks" : " on Solana"), credit: credit)
             if hero {
-                Text(board == nil ? " " : FlowMath.short(total)).font(.system(size: 30, weight: .bold)).monospacedDigit().lineLimit(1)
+                Text(board == nil ? " " : FlowMath.short(total)).font(.ts(30, strong: true)).monospacedDigit().lineLimit(1)
                     .contentTransition(.numericText()).padding(.top, 6)
                 Color.clear.frame(height: 8)
             }
@@ -408,12 +408,12 @@ struct FlowWidgetView: View {
         let n = r.net[window], f = abs(n) / mx
         return HStack(spacing: 8) {
             Coin(key: r.mint, size: 18)
-            Text(r.symbol).font(.system(size: 15, weight: .bold)).lineLimit(1).truncationMode(.tail).frame(width: 72, alignment: .leading)
+            Text(r.symbol).font(.ts(15, strong: true)).lineLimit(1).truncationMode(.tail).frame(width: 72, alignment: .leading)
             HStack(spacing: 4) {
                 Cells(fraction: n < 0 ? f : 0, count: 8, reverse: true)
                 Cells(fraction: n >= 0 ? f : 0, count: 8)
             }
-            Text(FlowMath.short(n)).font(.system(size: 15, weight: .bold)).monospacedDigit().lineLimit(1).fixedSize().frame(width: 72, alignment: .trailing)
+            Text(FlowMath.short(n)).font(.ts(15, strong: true)).monospacedDigit().lineLimit(1).fixedSize().frame(width: 72, alignment: .trailing)
         }
         .frame(height: 28)
     }
@@ -426,14 +426,14 @@ struct CrowdingSmallView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Coin(key: asset, size: 18)
-                Text("Leverage").font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text("Leverage").font(.ts(15, strong: true)).lineLimit(1)
             }
             .frame(height: 20)
-            Text(crowd.map { String($0.score) } ?? " ").font(.system(size: 30, weight: .bold)).monospacedDigit().padding(.top, 6)
+            Text(crowd.map { String($0.score) } ?? " ").font(.ts(30, strong: true)).monospacedDigit().padding(.top, 6)
                 .contentTransition(.numericText())
             Cells(fraction: Double(crowd?.score ?? 0) / 100, count: 10).padding(.top, 8)
             Spacer(minLength: 0)
-            Text(crowd?.label ?? " ").font(.system(size: 13, weight: .semibold)).foregroundStyle(S.muted).lineLimit(1)
+            Text(crowd?.label ?? " ").font(.ts(13, strong: true)).foregroundStyle(S.muted).lineLimit(1)
         }
         .foregroundStyle(S.ink)
     }
@@ -450,9 +450,9 @@ struct CrowdingMediumView: View {
                 let c = board?.assets[k]
                 HStack(spacing: 8) {
                     Coin(key: k, size: 18)
-                    Text(k).font(.system(size: 15, weight: .bold)).lineLimit(1).frame(width: 44, alignment: .leading)
+                    Text(k).font(.ts(15, strong: true)).lineLimit(1).frame(width: 44, alignment: .leading)
                     Cells(fraction: Double(c?.score ?? 0) / 100, count: 12)
-                    Text(c?.label ?? " ").font(.system(size: 15, weight: .bold)).lineLimit(1).fixedSize().frame(width: 124, alignment: .trailing)
+                    Text(c?.label ?? " ").font(.ts(15, strong: true)).lineLimit(1).fixedSize().frame(width: 124, alignment: .trailing)
                 }
                 .frame(height: 26)
             }
@@ -478,7 +478,7 @@ struct SignalTitle: View {
     var body: some View {
         HStack(spacing: 8) {
             Coin(key: key, size: 22)
-            Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+            Text(title).font(.ts(15, strong: true)).foregroundStyle(.white).lineLimit(1)
             Spacer(minLength: 4)
         }
         .frame(height: 28)
@@ -488,7 +488,7 @@ struct SignalTitle: View {
 struct LiveCredit: View {
     var hi = false
     var body: some View {
-        Text("Data by CoinGecko API").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(hi ? 0.82 : 0.76))
+        Text("Data by CoinGecko API").font(.ts(11, strong: true)).foregroundStyle(.white.opacity(hi ? 0.82 : 0.76))
             .lineLimit(1).fixedSize().frame(maxWidth: .infinity, alignment: .trailing).frame(height: 13)
     }
 }

@@ -51,6 +51,15 @@ final class WorldStore {
     private(set) var redeemed: [WorldRedemption] = []
     var draft: WorldDraft?
     var job: PredictJob?
+    private(set) var trades: [String: Int] = [:]
+    private(set) var tradesServed: Bool?
+    private(set) var hourAgo: [String: Double] = [:]
+    private(set) var unreachable = false
+    private(set) var ticks: [String: WorldTick] = [:]
+    @ObservationIgnored let socket = WorldPriceSocket(base: AppConfig.predict?.base)
+    var lead = HappeningLead()
+    @ObservationIgnored private(set) var refreshedAt = Date.distantPast
+    @ObservationIgnored private var hourAt: [String: Date] = [:]
     private var events: [String: WorldEvent] = [:]
     @ObservationIgnored private var loading: Set<String> = []
     @ObservationIgnored var mints: [PublicKey: SwapMint] = [:]
@@ -62,6 +71,12 @@ final class WorldStore {
         self.source = source
         self.trade = trade
         self.auth = auth
+        socket.onTick = { [weak self] t in self?.ticks[t.ticker] = t }
+    }
+
+    func watchLive(_ owner: String, _ tickers: Set<String>) {
+        guard scope?.network == "solana-mainnet", !blocked else { socket.stop(); return }
+        socket.want(owner, tickers)
     }
 
     var shown: Bool { !blocked && !sections.isEmpty }
@@ -98,6 +113,58 @@ final class WorldStore {
         draft = nil
         job = nil
         mints = [:]
+        trades = [:]
+        tradesServed = nil
+        hourAgo = [:]
+        hourAt = [:]
+        unreachable = false
+        lead = HappeningLead()
+        refreshedAt = .distantPast
+        ticks = [:]
+        socket.stop()
+    }
+
+    var allEvents: [WorldEvent] { sections.flatMap(\.events) }
+
+    func pulse(_ tickers: [String], watch: [String]) async {
+        guard let s = scope, s.network == "solana-mainnet", !blocked, let source, !tickers.isEmpty else { return }
+        enum Got: Sendable { case count(Int), missing, failed }
+        let rows = await withTaskGroup(of: (String, Got).self) { g in
+            for t in tickers {
+                g.addTask {
+                    do { return (t, .count(try await source.trades5m(t))) } catch WorldError.notFound { return (t, .missing) } catch { return (t, .failed) }
+                }
+            }
+            var out: [(String, Got)] = []
+            for await r in g { out.append(r) }
+            return out
+        }
+        guard scope == s else { return }
+        var counts: [String: Int] = [:]
+        for case let (t, .count(n)) in rows { counts[t] = n }
+        let missing = rows.allSatisfy { if case .missing = $0.1 { true } else { false } }
+        let failed = rows.allSatisfy { if case .failed = $0.1 { true } else { false } }
+        if !counts.isEmpty {
+            trades = counts
+            tradesServed = true
+            lead.step(counts)
+        } else if missing {
+            tradesServed = false
+        }
+        unreachable = failed
+        if tradesServed == false, lead.hero == nil || !tickers.contains(lead.hero ?? "") { lead = HappeningLead(hero: tickers.first) }
+        var books = Set(watch)
+        if let h = lead.hero { books.insert(h) }
+        await withTaskGroup(of: Void.self) { g in for t in books { g.addTask { await self.refreshBook(t) } } }
+        if let h = lead.hero { await loadHour(h) }
+    }
+
+    func loadHour(_ ticker: String) async {
+        guard let s = scope, let source, Date().timeIntervalSince(hourAt[ticker] ?? .distantPast) >= 60 else { return }
+        hourAt[ticker] = Date()
+        let to = Int64(Date().timeIntervalSince1970)
+        guard let pts = try? await source.history(ticker, from: to - 2 * 3600, to: to), scope == s else { return }
+        hourAgo[ticker] = WorldHappening.hourAgo(pts, now: to)
     }
 
     func refresh() async {
@@ -124,6 +191,8 @@ final class WorldStore {
             guard scope == s else { return }
             blocked = true; sections = []; loaded = true; return
         }
+        unreachable = pages.allSatisfy { $0.1 == nil }
+        if !unreachable { refreshedAt = Date() }
         let all = pages.sorted { $0.0 < $1.0 }.flatMap { $0.1 ?? [] }
         if !all.isEmpty || sections.isEmpty {
             all.forEach { e in events[e.ticker] = e; e.markets.forEach { markets[$0.ticker] = $0 } }
@@ -166,5 +235,5 @@ final class WorldStore {
         if let b = try? await source.book(ticker), scope == s { books[ticker] = b }
     }
 
-    func yes(_ m: WorldMarket) -> Double? { books[m.ticker]?.yesPrice ?? m.yesPrice }
+    func yes(_ m: WorldMarket) -> Double? { ticks[m.ticker]?.yes ?? books[m.ticker]?.yesPrice ?? m.yesPrice }
 }

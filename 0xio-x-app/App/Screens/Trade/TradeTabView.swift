@@ -162,7 +162,7 @@ struct ChooserSheet: View {
 
     var body: some View {
         let ch = model.feed?.change(symbol) ?? 0
-        let apy = model.lend.reserve(symbol)?.supplyAPY
+        let reserve = model.lend.reserve(symbol), apy = reserve?.supplyAPY
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: symbol, size: 40)
@@ -182,11 +182,13 @@ struct ChooserSheet: View {
                     model.sheet = nil
                     model.tab = .lend
                     model.pushes = []
-                    if let k = model.lend.reserve(symbol)?.id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.openLendMarket(k) } }
+                    if let k = reserve?.id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.openLendMarket(k) } }
                 } label: {
-                    card(icon: .lend, title: "Lend", value: apy.map(Format.rate) ?? " ", valueColor: X.ink, dark: false)
+                    card(icon: .lend, title: "Lend", value: apy.map(Format.rate) ?? " ", valueColor: X.ink, dark: false, off: reserve == nil)
+                        .background { if reserve == nil { WellShape(radius: 26) } }
                 }
-                .buttonStyle(DepthPress(radius: 26, small: false))
+                .buttonStyle(DepthPress(radius: 26, small: false, flat: reserve == nil))
+                .disabled(reserve == nil)
             }
             .padding(.top, 18)
             Spacer()
@@ -194,10 +196,10 @@ struct ChooserSheet: View {
         .padding(.horizontal, 20)
     }
 
-    func card(icon: IconName, title: String, value: String, valueColor: Color, dark: Bool) -> some View {
+    func card(icon: IconName, title: String, value: String, valueColor: Color, dark: Bool, off: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                XIcon(name: icon, size: 28, color: dark ? X.paper : X.ink)
+                XIcon(name: icon, size: 28, color: dark ? X.paper : off ? X.muted : X.ink)
                 Spacer()
                 if dark && model.practice { PracticeMark(size: 18, color: X.paper) }
             }
@@ -205,7 +207,7 @@ struct ChooserSheet: View {
             Text(title).font(.x(.display)).tracking(-0.5)
             Text(value).font(.x(.title)).foregroundStyle(valueColor).monospacedDigit().frame(height: 28)
         }
-        .foregroundStyle(dark ? X.paper : X.ink)
+        .foregroundStyle(dark ? X.paper : off ? X.muted : X.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 156)

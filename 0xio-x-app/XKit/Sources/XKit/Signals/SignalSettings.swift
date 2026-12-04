@@ -37,9 +37,24 @@ public enum HomeTile: String, Codable, Sendable, CaseIterable, Hashable, Identif
 }
 
 public enum HomeSection: String, Codable, Sendable, CaseIterable, Hashable, Identifiable {
-    case total, positions, market
+    case total, positions, lend, happening, market
     public var id: String { rawValue }
-    public var name: String { switch self { case .total: "Total"; case .positions: "Positions"; case .market: "Market" } }
+    public var name: String { switch self { case .total: "Total"; case .positions: "Positions"; case .lend: "Lend"; case .happening: "Happening"; case .market: "Market" } }
+
+    public static func filled(_ saved: [HomeSection]) -> [HomeSection] {
+        var out = saved.filter { s in allCases.contains(s) }
+        for x in allCases where !out.contains(x) {
+            let prev = allCases.prefix { $0 != x }.last { out.contains($0) }
+            out.insert(x, at: prev.flatMap { out.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+        }
+        return out
+    }
+
+    public static func merge(_ visible: [HomeSection], into all: [HomeSection]) -> [HomeSection] {
+        let shown = Set(visible)
+        var it = visible.makeIterator()
+        return all.map { shown.contains($0) ? (it.next() ?? $0) : $0 }
+    }
 }
 
 public enum PositionSort: String, Codable, Sendable, CaseIterable, Hashable {
@@ -162,7 +177,7 @@ public struct SignalSettings: Codable, Sendable, Hashable {
         spikeAlerts = v(.spikeAlerts, z.spikeAlerts); spikeUSD = v(.spikeUSD, z.spikeUSD); flipAlerts = v(.flipAlerts, z.flipAlerts)
         sections = v(.sections, z.sections); positionSort = v(.positionSort, z.positionSort); positionOrder = v(.positionOrder, z.positionOrder)
         pinRed = v(.pinRed, z.pinRed); moodDays = v(.moodDays, z.moodDays)
-        for x in HomeSection.allCases where !sections.contains(x) { sections.append(x) }
+        sections = HomeSection.filled(sections)
         if v(.layout, 1) < 2, c.contains(.tiles), !tiles.contains(.stocks) { tiles.insert(.stocks, at: tiles.firstIndex(of: .mood).map { $0 + 1 } ?? tiles.count) }
         island = v(.island, follows.first.map { f in var i = IslandChoice(kind: .odds); i.odds = f; return i } ?? z.island)
     }

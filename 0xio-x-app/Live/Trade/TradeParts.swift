@@ -58,7 +58,7 @@ struct Dial: View {
     var body: some View {
         ZStack {
             DotRing(fraction: fraction, count: count, on: dark ? L.paper : L.ink, off: dark ? L.paper.opacity(0.22) : L.off, dot: max(2.4, size / 20))
-            Text(text).font(.system(size: font ?? (size * 0.3).rounded(), weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, size * 0.16)
+            Text(text).font(.ts(font ?? (size * 0.3).rounded(), strong: true)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, size * 0.16)
         }
         .frame(width: size, height: size)
     }
@@ -110,7 +110,7 @@ struct StepRow: View {
                 let c: Color = i == bad ? T.risk : i < done ? (dark ? L.paper : L.ink) : i == done ? (dark ? T.value : L.accent) : T.step
                 HStack(spacing: 6) {
                     Circle().fill(i == bad ? T.risk : i < done ? c : i == done ? c : (dark ? L.darkOff : L.off)).frame(width: 8, height: 8)
-                    Text(n).font(.system(size: 12, weight: .bold)).foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(n).font(.ts(12, strong: true)).foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -130,7 +130,7 @@ struct Pair: View {
             Text(label).foregroundStyle(dark ? T.label : L.muted).lineLimit(1)
             Text(value).fontWeight(.bold).foregroundStyle(color ?? (dark ? L.paper : L.ink)).monospacedDigit().lineLimit(1).fixedSize()
         }
-        .font(.system(size: size))
+        .font(.ts(size))
     }
 }
 
@@ -141,7 +141,7 @@ struct Pill: View {
     var size: CGFloat = 13
 
     var body: some View {
-        Text(text).font(.system(size: size, weight: .heavy)).monospacedDigit().foregroundStyle(ink).lineLimit(1).fixedSize()
+        Text(text).font(.ts(size, strong: true)).monospacedDigit().foregroundStyle(ink).lineLimit(1).fixedSize()
             .padding(.horizontal, 8).frame(height: 24).background(fill, in: Capsule())
     }
 }
@@ -150,4 +150,19 @@ struct AssetLogo: View {
     let symbol: String
     var size: CGFloat = 22
     var body: some View { Coin(key: symbol, size: size) }
+}
+
+enum TS3 {
+    static let display: CGFloat = 26, title: CGFloat = 17, body: CGFloat = 15, value: CGFloat = 13, caption: CGFloat = 11
+
+    static func of(_ s: CGFloat) -> CGFloat { s >= 22 ? display : s >= 16 ? title : s >= 15 ? body : s >= 13 ? value : caption }
+
+    static func weight(_ s: CGFloat, strong: Bool) -> Font.Weight { s >= title ? .bold : s >= body ? .semibold : strong ? .semibold : .medium }
+}
+
+extension Font {
+    static func ts(_ size: CGFloat, strong: Bool = false) -> Font {
+        let s = TS3.of(size)
+        return .system(size: s, weight: TS3.weight(s, strong: strong))
+    }
 }

@@ -36,9 +36,9 @@ struct LendCompactLeading: View {
     var body: some View {
         Group {
             if s.isLow {
-                Text("Repay").font(.system(size: 14, weight: .bold)).foregroundStyle(T.risk)
+                Text("Repay").font(.ts(14, strong: true)).foregroundStyle(T.risk)
             } else {
-                Text(Format.percent(s.netAPY)).font(.system(size: 15, weight: .bold)).monospacedDigit().foregroundStyle(s.netAPY < 0 ? T.risk : T.up)
+                Text(Format.percent(s.netAPY)).font(.ts(15, strong: true)).monospacedDigit().foregroundStyle(s.netAPY < 0 ? T.risk : T.up)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.8)
@@ -57,9 +57,9 @@ struct LendMinimal: View {
     let s: LendLiveState
     var body: some View {
         if s.isLow {
-            Text(Format.group(s.health ?? 0, digits: 1)).font(.system(size: 11, weight: .heavy)).monospacedDigit().foregroundStyle(T.risk).lineLimit(1).minimumScaleFactor(0.7)
+            Text(Format.group(s.health ?? 0, digits: 1)).font(.ts(11, strong: true)).monospacedDigit().foregroundStyle(T.risk).lineLimit(1).minimumScaleFactor(0.7)
         } else {
-            Text((s.netAPY < 0 ? "-" : "+") + Format.group(abs(s.netAPY) * 100, digits: 1)).font(.system(size: 11, weight: .heavy)).monospacedDigit().foregroundStyle(s.netAPY < 0 ? T.risk : T.up).lineLimit(1).minimumScaleFactor(0.7)
+            Text((s.netAPY < 0 ? "-" : "+") + Format.group(abs(s.netAPY) * 100, digits: 1)).font(.ts(11, strong: true)).monospacedDigit().foregroundStyle(s.netAPY < 0 ? T.risk : T.up).lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 }
@@ -80,7 +80,7 @@ struct LendExpanded: View {
             if s.job {
                 HStack(spacing: 8) {
                     AssetLogo(symbol: s.symbol, size: 22)
-                    Text(s.title).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1).truncationMode(.middle)
+                    Text(s.title).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
                     if s.step == .confirmed || s.step == .failed { EmptyView() } else { LoadDots() }
                 }
@@ -93,9 +93,9 @@ struct LendExpanded: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    Text("Earning " + Format.apy(s.netAPY)).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+                    Text("Earning " + Format.apy(s.netAPY)).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("Health " + T.health(s.health)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(s.isLow ? T.risk : T.value).lineLimit(1).fixedSize()
+                    Text("Health " + T.health(s.health)).font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(s.isLow ? T.risk : T.value).lineLimit(1).fixedSize()
                 }
                 .frame(height: 30)
                 LiveDots(count: 30, lit: LiveDots.lit(LendLive.dial(s.health), 30), on: L.paper, off: L.paper.opacity(0.18))
@@ -119,9 +119,9 @@ struct LendLock: View {
             if s.job {
                 HStack(spacing: 10) {
                     AssetLogo(symbol: s.symbol, size: 30)
-                    Text(s.title).font(.system(size: 15, weight: .bold)).lineLimit(1).truncationMode(.middle)
+                    Text(s.title).font(.ts(15, strong: true)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Text(s.step == .confirmed ? "Confirmed" : s.step == .failed ? "Not sent" : "Confirming").font(.system(size: 13, weight: .bold))
+                    Text(s.step == .confirmed ? "Confirmed" : s.step == .failed ? "Not sent" : "Confirming").font(.ts(13, strong: true))
                         .foregroundStyle(s.step == .failed ? T.risk : T.label).lineLimit(1).fixedSize()
                 }
                 .frame(height: 30)
@@ -135,9 +135,9 @@ struct LendLock: View {
                 HStack(spacing: 10) {
                     Dial(fraction: LendLive.dial(s.health), text: T.health(s.health), size: 44, font: 13)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Health " + T.health(s.health)).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                        Text("Health " + T.health(s.health)).font(.ts(15, strong: true)).lineLimit(1)
                         if let l = s.liq {
-                            Text("Liquidation if " + l.symbol + " reaches " + Format.price(l.price)).font(.system(size: 13)).foregroundStyle(T.label).lineLimit(1).minimumScaleFactor(0.85)
+                            Text("Liquidation if " + l.symbol + " reaches " + Format.price(l.price)).font(.ts(13)).foregroundStyle(T.label).lineLimit(1).minimumScaleFactor(0.85)
                         }
                     }
                     Spacer(minLength: 0)
@@ -155,7 +155,7 @@ struct LendLock: View {
                     }
                     Spacer(minLength: 0)
                     Link(destination: LendLink.url(s)) {
-                        Text("Repay").font(.system(size: 14, weight: .heavy)).foregroundStyle(L.ink).padding(.horizontal, 14).frame(height: 32).background(L.paper, in: Capsule())
+                        Text("Repay").font(.ts(14, strong: true)).foregroundStyle(L.ink).padding(.horizontal, 14).frame(height: 32).background(L.paper, in: Capsule())
                     }
                 }
             }
@@ -172,11 +172,11 @@ struct LendSmall: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 LiveTile(size: 20, radius: 5)
-                Text("Earned today").font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Text("Earned today").font(.ts(13, strong: true)).lineLimit(1)
             }
             .frame(height: 20)
             Text(Format.signedUSD4(LendLive.earnedToday(perDay: snap?.perDay ?? 0, now: now)))
-                .font(.system(size: 26, weight: .heavy)).monospacedDigit().tracking(-0.6).foregroundStyle((snap?.perDay ?? 0) < 0 ? T.risk : T.up).lineLimit(1).minimumScaleFactor(0.6)
+                .font(.ts(26, strong: true)).monospacedDigit().tracking(-0.6).foregroundStyle((snap?.perDay ?? 0) < 0 ? T.risk : T.up).lineLimit(1).minimumScaleFactor(0.6)
                 .frame(height: 30)
             Spacer(minLength: 0)
             row("Net APY", Format.percent(snap?.netAPY ?? 0))
@@ -191,7 +191,7 @@ struct LendSmall: View {
             Spacer(minLength: 4)
             Text(v).monospacedDigit().fixedSize()
         }
-        .font(.system(size: 12, weight: .bold)).lineLimit(1)
+        .font(.ts(12, strong: true)).lineLimit(1)
     }
 }
 
@@ -202,9 +202,9 @@ struct LendMedium: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 LiveTile(size: 20, radius: 5)
-                Text("Lend").font(.system(size: 13, weight: .bold))
+                Text("Lend").font(.ts(13, strong: true))
                 Spacer(minLength: 6)
-                Text("Health " + T.health(snap?.health)).font(.system(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(T.label).fixedSize()
+                Text("Health " + T.health(snap?.health)).font(.ts(13, strong: true)).monospacedDigit().foregroundStyle(T.label).fixedSize()
             }
             .frame(height: 20)
             VStack(spacing: 6) {
@@ -216,7 +216,7 @@ struct LendMedium: View {
                         Spacer(minLength: 4)
                         Text((r.borrowed ? "-" : "+") + Format.apy(r.apy)).fontWeight(.heavy).monospacedDigit().foregroundStyle(r.borrowed ? L.paper : T.up).fixedSize()
                     }
-                    .font(.system(size: 13))
+                    .font(.ts(13))
                     .frame(height: 30)
                 }
             }
@@ -226,7 +226,7 @@ struct LendMedium: View {
                 Spacer()
                 Text(Format.signedUSD(LendLive.earnedToday(perDay: snap?.perDay ?? 0, now: now))).monospacedDigit().foregroundStyle((snap?.perDay ?? 0) < 0 ? T.risk : T.up)
             }
-            .font(.system(size: 13, weight: .bold)).lineLimit(1)
+            .font(.ts(13, strong: true)).lineLimit(1)
         }
         .foregroundStyle(L.paper)
     }
@@ -236,9 +236,9 @@ struct LendRect: View {
     let snap: LendSnap?
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Health " + T.health(snap?.health)).font(.system(size: 15, weight: .heavy)).monospacedDigit().lineLimit(1)
+            Text("Health " + T.health(snap?.health)).font(.ts(15, strong: true)).monospacedDigit().lineLimit(1)
             LiveDots(count: 14, lit: LiveDots.lit(LendLive.dial(snap?.health), 14), on: .white, off: .white.opacity(0.3), height: 6)
-            Text("Net " + Format.percent(snap?.netAPY ?? 0)).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).opacity(0.9)
+            Text("Net " + Format.percent(snap?.netAPY ?? 0)).font(.ts(13, strong: true)).monospacedDigit().lineLimit(1).opacity(0.9)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -249,7 +249,7 @@ struct LendCircle: View {
     var body: some View {
         ZStack {
             DotRing(fraction: LendLive.dial(snap?.health), count: 24, on: .white, off: .white.opacity(0.3), dot: 3)
-            Text(T.health(snap?.health)).font(.system(size: 15, weight: .heavy)).monospacedDigit().minimumScaleFactor(0.6).padding(.horizontal, 8)
+            Text(T.health(snap?.health)).font(.ts(15, strong: true)).monospacedDigit().minimumScaleFactor(0.6).padding(.horizontal, 8)
         }
     }
 }

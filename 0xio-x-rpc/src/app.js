@@ -114,7 +114,7 @@ async function readBody(request) {
   return new TextDecoder().decode(out);
 }
 
-export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
+export function createApp({ env, fetchImpl = fetch, now = Date.now, sockets }) {
   const limiter = makeLimiter({ binding: env?.IP_LIMIT, perMinute: Number(env?.RATE_LIMIT_PER_MINUTE) || 120, now });
   const sendLimiter = makeLimiter({ binding: null, perMinute: Number(env?.SEND_PER_MINUTE) || 10, now });
   const programs = new Set(String(env?.GPA_PROGRAMS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
@@ -127,7 +127,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   );
   const gpa = new Map();
   const lendCache = new Map();
-  const world = createWorld({ env, fetchImpl, now, limiter, sendLimiter, json, account: (a) => upstream('mainnet', 'getAccountInfo', [a, { encoding: 'base64', commitment: 'confirmed' }]) });
+  const world = createWorld({ env, fetchImpl, now, limiter, sendLimiter, json, sockets, account: (a) => upstream('mainnet', 'getAccountInfo', [a, { encoding: 'base64', commitment: 'confirmed' }]) });
 
   const urlOf = (name) => (typeof env?.[name] === 'string' && env[name].length > 0 ? env[name] : null);
   const backups = (net, continent) =>

@@ -80,7 +80,7 @@ struct LiveLabels: View {
             Spacer()
             Text(Format.price(s.entry))
         }
-        .font(.system(size: 13, weight: .semibold))
+        .font(.ts(13, strong: true))
         .monospacedDigit()
         .foregroundStyle(dark ? L.darkLabel : L.muted)
         .lineLimit(1)
@@ -119,7 +119,7 @@ struct PositionLive: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     HStack(spacing: 6) {
                         LiveTile(size: 20, radius: 5)
-                        Text(s.title).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+                        Text(s.title).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity).frame(height: 22)
                 }
@@ -129,7 +129,7 @@ struct PositionLive: Widget {
             } compactLeading: {
                 LiveTile(size: 22, radius: 6)
             } compactTrailing: {
-                Text(LiveRisk.percent(s.distance)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(L.value).lineLimit(1).fixedSize()
+                Text(LiveRisk.percent(s.distance)).font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(L.value).lineLimit(1).fixedSize()
             } minimal: {
                 Circle().strokeBorder(L.value, lineWidth: 2).frame(width: 22, height: 22)
                     .overlay(LiveMark().fill(L.paper, style: FillStyle(eoFill: true)).frame(width: 14, height: 14))
@@ -185,8 +185,8 @@ struct LockCard: View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
                 LiveTile(size: 30, radius: 7)
-                Text(s.title).font(.system(size: 15, weight: .bold)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                Text(Format.price(s.mark)).font(.system(size: 22, weight: .heavy)).monospacedDigit().lineLimit(1).fixedSize()
+                Text(s.title).font(.ts(15, strong: true)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(Format.price(s.mark)).font(.ts(22, strong: true)).monospacedDigit().lineLimit(1).fixedSize()
             }
             LiveMeter(distance: s.distance)
             LiveLabels(s: s)
@@ -206,14 +206,14 @@ struct ExpandedBottom: View {
                 Text(Format.price(s.mark)).bold().foregroundStyle(L.paper).fixedSize()
                 Spacer(minLength: 8)
                 Link(destination: margin) {
-                    Text("Add margin").font(.system(size: 13, weight: .bold)).foregroundStyle(L.ink)
+                    Text("Add margin").font(.ts(13, strong: true)).foregroundStyle(L.ink)
                         .lineLimit(1).fixedSize()
                         .padding(.horizontal, 14)
                         .frame(minWidth: 64, minHeight: 28, maxHeight: 28, alignment: .center)
                         .background(L.paper, in: Capsule())
                 }
             }
-            .font(.system(size: 14)).monospacedDigit()
+            .font(.ts(14)).monospacedDigit()
             LiveMeter(distance: s.distance, dark: true)
             LiveLabels(s: s, dark: true)
         }

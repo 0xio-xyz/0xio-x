@@ -45,7 +45,6 @@ final class SignalIslands {
 
     func sync(_ b: SignalBoard, stocks: StocksMood?, positionLive: Bool, events: [AlertEvent]) async {
         let c = b.settings.island, kind = positionLive ? IslandKind.off : c.kind
-        await Islands.end(FlowActivity.self)
         await syncOdds(b, c, on: kind == .odds)
         let flips = events.compactMap { e -> String? in if case let .crowdingFlip(s, _, _) = e { s } else { nil } }
         await syncCrowding(b, c, on: kind == .crowding, flip: b.settings.flipAlerts && flips.contains(c.crowdAsset))
@@ -123,7 +122,6 @@ final class SignalIslands {
         follows = []
         Task {
             await Islands.end(OddsActivity.self)
-            await Islands.end(FlowActivity.self)
             await Islands.end(CrowdingActivity.self)
             await Islands.end(ReadingActivity.self)
         }

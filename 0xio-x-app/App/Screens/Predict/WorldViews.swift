@@ -204,6 +204,8 @@ struct WorldMarketView: View {
         }
         .background(X.paper)
         .task(id: ticker) {
+            w.watchLive("market", [ticker])
+            defer { w.watchLive("market", []) }
             await w.load(ticker)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))

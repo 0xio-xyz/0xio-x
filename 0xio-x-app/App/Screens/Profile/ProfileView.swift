@@ -404,8 +404,8 @@ struct RowAct: View {
 
 struct AccountZone: View {
     @Environment(AppModel.self) private var model
-    @State private var faceID = true
-    @State private var passkey: Bool?
+    @State private var passkeys: Int?
+    @State private var asking = false
     @State private var signingOut = false
 
     var body: some View {
@@ -428,17 +428,24 @@ struct AccountZone: View {
             }
             label("Security")
             Card {
-                ProfileRow(icon: .glyph(.passkey), title: "Passkeys", value: passkey.map { $0 ? "1" : "Add" } ?? " ", valueColor: passkey == false ? X.accent : X.ink) {
-                    guard passkey == false else { return }
+                ProfileRow(icon: .glyph(.passkey), title: "Passkeys", value: passkeys.map { $0 > 0 ? "\($0)" : "Add" } ?? " ", valueColor: passkeys == 0 ? X.accent : X.ink) {
+                    guard passkeys == 0 else { return }
                     Task {
                         try? await model.auth.linkPasskey(displayName: u?.displayName ?? "")
-                        passkey = await model.auth.hasPasskey()
+                        passkeys = await model.auth.passkeyCount()
                     }
                 }
-                ProfileRow(icon: .glyph(.faceid), title: "Face ID", value: faceID ? "On" : "Off", valueColor: X.muted, ink: faceID) {
-                    withAnimation(X.fade) { faceID.toggle() }
+                if model.lock.possible {
+                    ProfileRow(icon: .glyph(.faceid), title: model.lock.label, value: model.lock.on ? "On" : "Off", valueColor: X.muted, ink: model.lock.on) {
+                        guard !asking else { return }
+                        asking = true
+                        Task {
+                            await model.lock.set(!model.lock.on)
+                            asking = false
+                        }
+                    }
+                    .accessibilityAddTraits(.isToggle)
                 }
-                .accessibilityAddTraits(.isToggle)
             }
             label("Notifications")
             Card { ProfileRow(icon: .glyph(.bell), title: "Notifications", chevron: true) { model.openNotifications() } }
@@ -470,8 +477,8 @@ struct AccountZone: View {
                 }
             }
         }
-        .task { passkey = await model.auth.hasPasskey() }
-        .sensoryFeedback(.selection, trigger: faceID)
+        .task { passkeys = await model.auth.passkeyCount() }
+        .sensoryFeedback(.selection, trigger: model.lock.on)
     }
 
     func label(_ t: String) -> some View {

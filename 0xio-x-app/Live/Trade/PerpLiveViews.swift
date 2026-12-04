@@ -20,7 +20,7 @@ struct KeeperLive: Widget {
                 if s.step == .rejected {
                     Pill(text: "Not filled", fill: T.red, ink: .white)
                 } else if s.step == .filled {
-                    Text("Filled").font(.system(size: 15, weight: .bold)).foregroundStyle(T.up).lineLimit(1).fixedSize()
+                    Text("Filled").font(.ts(15, strong: true)).foregroundStyle(T.up).lineLimit(1).fixedSize()
                 } else {
                     LoadDots()
                 }
@@ -39,7 +39,7 @@ struct PerpLead: View {
     var body: some View {
         HStack(spacing: 6) {
             AssetLogo(symbol: symbol, size: 20)
-            Text(text).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
+            Text(text).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
         }
     }
 }
@@ -59,10 +59,10 @@ struct KeeperExpanded: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 AssetLogo(symbol: s.symbol, size: 22)
-                Text(s.step == .rejected ? "Order not filled" : s.title).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+                Text(s.step == .rejected ? "Order not filled" : s.title).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1)
                 Spacer(minLength: 8)
                 if s.step == .rejected {
-                    Text("Rejected").font(.system(size: 14, weight: .bold)).foregroundStyle(T.risk).fixedSize()
+                    Text("Rejected").font(.ts(14, strong: true)).foregroundStyle(T.risk).fixedSize()
                 } else if s.step != .filled { LoadDots() }
             }
             .frame(height: 30)
@@ -92,10 +92,10 @@ struct KeeperLock: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 AssetLogo(symbol: s.symbol, size: 30)
-                Text(s.step == .rejected ? "Order not filled" : s.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text(s.step == .rejected ? "Order not filled" : s.title).font(.ts(15, strong: true)).lineLimit(1)
                 Spacer(minLength: 8)
                 if s.step == .rejected {
-                    Text("Rejected").font(.system(size: 13, weight: .bold)).foregroundStyle(T.risk).fixedSize()
+                    Text("Rejected").font(.ts(13, strong: true)).foregroundStyle(T.risk).fixedSize()
                 } else if s.step != .filled { LoadDots() }
             }
             .frame(height: 30)
@@ -124,7 +124,7 @@ struct PositionCompactTrailing: View {
         if s.risky {
             Pill(text: LiveRisk.percent(s.distance), fill: T.red, ink: .white)
         } else {
-            Text(PerpText.pnl(s.pnl)).font(.system(size: 15, weight: .bold)).monospacedDigit().foregroundStyle(PerpText.color(s.pnl)).lineLimit(1).fixedSize()
+            Text(PerpText.pnl(s.pnl)).font(.ts(15, strong: true)).monospacedDigit().foregroundStyle(PerpText.color(s.pnl)).lineLimit(1).fixedSize()
         }
     }
 }
@@ -132,7 +132,7 @@ struct PositionCompactTrailing: View {
 struct PositionMinimal: View {
     let s: LiveRisk
     var body: some View {
-        Text(Format.group(max(0, s.distance) * 100, digits: 0) + "%").font(.system(size: 12, weight: .heavy)).monospacedDigit()
+        Text(Format.group(max(0, s.distance) * 100, digits: 0) + "%").font(.ts(12, strong: true)).monospacedDigit()
             .foregroundStyle(s.risky ? T.risk : T.value).lineLimit(1).minimumScaleFactor(0.7)
     }
 }
@@ -155,9 +155,9 @@ struct PositionExpandedNew: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 AssetLogo(symbol: symbol, size: 22)
-                Text(s.symbolName).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+                Text(s.symbolName).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(PerpText.pnl(s.pnl)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(PerpText.color(s.pnl)).fixedSize()
+                Text(PerpText.pnl(s.pnl)).font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(PerpText.color(s.pnl)).fixedSize()
             }
             .frame(height: 30)
             HStack(spacing: 14) {
@@ -174,7 +174,7 @@ struct PositionExpandedNew: View {
                 Spacer()
                 Text(Format.price(s.entry))
             }
-            .font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundStyle(T.label).lineLimit(1)
+            .font(.ts(12, strong: true)).monospacedDigit().foregroundStyle(T.label).lineLimit(1)
         }
         .padding(.horizontal, 6)
     }
@@ -189,12 +189,12 @@ struct PositionLockNew: View {
             HStack(spacing: 10) {
                 Dial(fraction: PerpLive.ring(s.distance), text: LiveRisk.percent(s.distance), size: 52, font: 12)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(s.symbolName).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                    Text("Mark " + Format.price(s.mark) + " entry " + Format.price(s.entry)).font(.system(size: 13)).monospacedDigit().foregroundStyle(T.label).lineLimit(1).minimumScaleFactor(0.85)
+                    Text(s.symbolName).font(.ts(15, strong: true)).lineLimit(1)
+                    Text("Mark " + Format.price(s.mark) + " entry " + Format.price(s.entry)).font(.ts(13)).monospacedDigit().foregroundStyle(T.label).lineLimit(1).minimumScaleFactor(0.85)
                 }
                 .layoutPriority(-1)
                 Spacer(minLength: 6)
-                Text(amounts ? PerpText.pnl(s.pnl) : PerpText.roe(s.roe)).font(.system(size: 22, weight: .heavy)).monospacedDigit().tracking(-0.4)
+                Text(amounts ? PerpText.pnl(s.pnl) : PerpText.roe(s.roe)).font(.ts(22, strong: true)).monospacedDigit().tracking(-0.4)
                     .foregroundStyle(PerpText.color(s.pnl)).lineLimit(1).fixedSize()
             }
             ViewThatFits(in: .horizontal) {
@@ -223,17 +223,17 @@ struct PerpSmall: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if let r = row { AssetLogo(symbol: r.symbol, size: 20) } else { LiveTile(size: 20, radius: 5) }
-                Text(row.map { $0.symbol + " " + $0.lev } ?? "Positions").font(.system(size: 13, weight: .bold)).lineLimit(1)
+                Text(row.map { $0.symbol + " " + $0.lev } ?? "Positions").font(.ts(13, strong: true)).lineLimit(1)
             }
             .frame(height: 20)
-            Text(row.map { Format.signedUSD($0.pnl) } ?? "$0").font(.system(size: 26, weight: .heavy)).monospacedDigit().tracking(-0.6)
+            Text(row.map { Format.signedUSD($0.pnl) } ?? "$0").font(.ts(26, strong: true)).monospacedDigit().tracking(-0.6)
                 .foregroundStyle(PerpText.color(row?.pnl, dark: false)).lineLimit(1).minimumScaleFactor(0.6).frame(height: 30)
             HStack {
                 Text("ROE").foregroundStyle(L.muted)
                 Spacer()
                 Text(PerpText.roe(row?.roe)).foregroundStyle(PerpText.color(row?.roe, dark: false)).monospacedDigit()
             }
-            .font(.system(size: 12, weight: .bold))
+            .font(.ts(12, strong: true))
             Spacer(minLength: 0)
             PerpMeter(distance: row?.distance ?? 0, dark: false, height: 8)
             HStack {
@@ -241,7 +241,7 @@ struct PerpSmall: View {
                 Spacer(minLength: 4)
                 Text(row.map { LiveRisk.percent($0.distance) } ?? "0%").monospacedDigit().fixedSize()
             }
-            .font(.system(size: 12, weight: .bold))
+            .font(.ts(12, strong: true))
         }
         .foregroundStyle(L.ink)
     }
@@ -253,9 +253,9 @@ struct PerpMedium: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 LiveTile(size: 20, radius: 5)
-                Text("Positions").font(.system(size: 13, weight: .bold))
+                Text("Positions").font(.ts(13, strong: true))
                 Spacer(minLength: 6)
-                Text("\(rows.count) open").font(.system(size: 13, weight: .bold)).foregroundStyle(L.muted).fixedSize()
+                Text("\(rows.count) open").font(.ts(13, strong: true)).foregroundStyle(L.muted).fixedSize()
             }
             .frame(height: 20)
             VStack(spacing: 6) {
@@ -265,11 +265,11 @@ struct PerpMedium: View {
                         Text(r.name).fontWeight(.bold).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                         Spacer(minLength: 4)
                         Text(Format.signedUSD(r.pnl)).fontWeight(.heavy).monospacedDigit().foregroundStyle(PerpText.color(r.pnl, dark: false)).fixedSize()
-                        Text(LiveRisk.percent(r.distance)).font(.system(size: 12, weight: .heavy)).monospacedDigit().fixedSize()
+                        Text(LiveRisk.percent(r.distance)).font(.ts(12, strong: true)).monospacedDigit().fixedSize()
                             .padding(.horizontal, 7).frame(height: 22).background(r.distance < 0.05 ? T.red.opacity(0.14) : T.dpill, in: Capsule())
                             .foregroundStyle(r.distance < 0.05 ? T.down : L.ink)
                     }
-                    .font(.system(size: 13))
+                    .font(.ts(13))
                     .frame(height: 30)
                 }
             }
@@ -284,9 +284,9 @@ struct PerpRect: View {
     let amounts: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(row.map { amounts ? Format.signedUSD($0.pnl) : PerpText.roe($0.roe) } ?? "$0").font(.system(size: 15, weight: .heavy)).monospacedDigit().lineLimit(1)
-            Text(row?.name ?? "No open position").font(.system(size: 13, weight: .semibold)).lineLimit(1).opacity(0.9)
-            Text(row.map { LiveRisk.percent($0.distance) + " to liq" } ?? " ").font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).opacity(0.9)
+            Text(row.map { amounts ? Format.signedUSD($0.pnl) : PerpText.roe($0.roe) } ?? "$0").font(.ts(15, strong: true)).monospacedDigit().lineLimit(1)
+            Text(row?.name ?? "No open position").font(.ts(13, strong: true)).lineLimit(1).opacity(0.9)
+            Text(row.map { LiveRisk.percent($0.distance) + " to liq" } ?? " ").font(.ts(13, strong: true)).monospacedDigit().lineLimit(1).opacity(0.9)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -296,8 +296,8 @@ struct PerpCircle: View {
     let row: PerpRow?
     var body: some View {
         VStack(spacing: 0) {
-            Text(row?.symbol ?? "Perps").font(.system(size: 11, weight: .bold)).opacity(0.85).lineLimit(1)
-            Text(PerpText.roe(row?.roe, digits: 0)).font(.system(size: 15, weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(row?.symbol ?? "Perps").font(.ts(11, strong: true)).opacity(0.85).lineLimit(1)
+            Text(PerpText.roe(row?.roe, digits: 0)).font(.ts(15, strong: true)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(.horizontal, 4)
     }

@@ -90,10 +90,10 @@ struct PerpReviewSheet: View {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: verb) { confirm() }.transition(.opacity)
                 } else {
-                    Text(verb).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(verb).font(.x(.body)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44).well(22)
                 }
             }
-            .frame(height: 64)
+            .frame(height: 44)
             .padding(.bottom, 16)
         }
         .padding(.horizontal, 16)
@@ -125,7 +125,7 @@ struct PerpReviewSheet: View {
                 if r.expires != nil { KVRow("Unfilled part expires", "In \(VelocityTrade.marketSeconds) s") }
                 if r.deposit > 0 { KVRow("From wallet", PerpFormat.usdt(r.deposit)) }
                 KVRow("Trading fee", Format.usd(Double(r.exchangeFee) / 1e6))
-                if r.builderFee > 0 { KVRow("0xio fee " + PerpFormat.feePercent(r.builderTenthBps), Format.usd(Double(r.builderFee) / 1e6)) }
+                if r.builderFee > 0 { KVRow("0xio fee " + PerpFormat.feePercent(r.builderTenthBps), Format.usd(Double(r.builderFee) / 1e6)) } else if r.builderSkipped { KVRow("0xio fee", "None") }
                 if let a = r.approvesBuilder { KVRow("Approve 0xio fee", "Up to " + PerpFormat.feePercent(a)) }
                 if let p = r.pnl { KVRow("Expected P&L", Format.signedUSD(Double(p) / 1e6), color: p >= 0 ? X.up : X.down) }
                 if r.kind == .open { KVRow("Liquidation", r.liquidation.map(PerpFormat.price) ?? "None", color: X.accent) }

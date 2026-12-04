@@ -38,6 +38,7 @@ struct MockAuthService: AuthService {
     func linkPasskey(displayName: String) async throws { try await Task.sleep(for: .milliseconds(500)) }
 
     func hasPasskey() async -> Bool { !newUser }
+    func passkeyCount() async -> Int? { newUser ? 0 : 1 }
 
     func prepareWallet(_ session: AuthSession) async throws -> AuthUser {
         try await Task.sleep(for: .milliseconds(session.existingAddress == nil ? 1000 : 700))

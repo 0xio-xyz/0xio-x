@@ -14,6 +14,7 @@ enum DebugScene {
         guard !["login", "email", "code", "passkey", "invite", "waitlist", "listed"].contains(scene) else { return }
         let u = AuthUser(id: "debug", method: .email, email: MockAuthService.email, displayName: "Nara", address: Self.arg("-XAddress") ?? MockMarketProvider.address, created: false)
         await model.signedIn(u)
+        model.lock.launched()
         if args.contains("-XNoPrices") { model.catalogFailed = true }
         if args.contains("-XRisky"), !model.portfolio.positions.isEmpty { model.portfolio.positions[0].margin = 120 }
         if args.contains("-XEmpty") { model.portfolio = .empty }
@@ -111,6 +112,7 @@ enum DebugScene {
         case "margin": model.tab = .profile; if let p = model.portfolio.positions.first { model.sheet = .margin(p.id) }
         case "notifications":
             model.tab = .profile; model.pushes = [.notifications]
+            if let sym = Self.arg("-XPriceLevel") { model.alerts.update { $0.prices = [PriceLevel(symbol: sym, above: (model.prices[sym] * 1.1).rounded())] } }
             if let k = Self.arg("-XIsland").flatMap(IslandKind.init(rawValue:)) { model.signals.update { $0.island.kind = k } }
         case "home-edit": model.tab = .home; model.homeEditing = true
         case "drag-demo":

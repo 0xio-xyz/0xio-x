@@ -56,36 +56,9 @@ struct CrowdingLive: Widget {
             } compactLeading: {
                 OddsCompactLeading(asset: a, text: "Lev")
             } compactTrailing: {
-                Text(String(s.score)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize()
+                Text(String(s.score)).font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize()
             } minimal: {
-                Text(String(s.score)).font(.system(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize()
-            }
-            .keylineTint(.white)
-        }
-    }
-}
-
-struct FlowLive: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: FlowActivity.self) { ctx in
-            VStack(alignment: .leading, spacing: 8) {
-                SignalTitle(key: ctx.state.mint, title: ctx.state.symbol + (ctx.state.netM15 < 0 ? " net sell spike" : " net buy spike"))
-                FlowAlertBody(s: ctx.state)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            .activityBackgroundTint(S.banner)
-            .activitySystemActionForegroundColor(.white)
-        } dynamicIsland: { ctx in
-            let s = ctx.state
-            return DynamicIsland {
-                DynamicIslandExpandedRegion(.center) { IslandTitle(key: s.mint, title: s.symbol + (s.netM15 < 0 ? " net sell spike" : " net buy spike")) }
-                DynamicIslandExpandedRegion(.bottom) { FlowAlertBody(s: s).padding(.horizontal, 4) }
-            } compactLeading: {
-                OddsCompactLeading(asset: s.mint, text: s.symbol)
-            } compactTrailing: {
-                Text(FlowMath.short(s.netM15)).font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(s.netM15 < 0 ? S.pink : S.islandUp).lineLimit(1).fixedSize()
-            } minimal: {
-                Coin(key: s.mint, size: 22)
+                Text(String(s.score)).font(.ts(13, strong: true)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize()
             }
             .keylineTint(.white)
         }
@@ -99,7 +72,7 @@ struct ReadingLead: View {
         if let x = state.score {
             MoodArc(value: x, dots: 11, dot: 11, dark: true).frame(width: 26)
         } else {
-            Text(kind == IslandKind.flow.rawValue ? "Flow" : IslandKind(rawValue: kind)?.name ?? "").font(.system(size: 13, weight: .bold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+            Text(kind == IslandKind.flow.rawValue ? "Flow" : IslandKind(rawValue: kind)?.name ?? "").font(.ts(13, strong: true)).foregroundStyle(.white).lineLimit(1).fixedSize()
         }
     }
 }
@@ -108,7 +81,7 @@ struct ReadingValue: View {
     let state: ReadingState
     var size: CGFloat = 14
     var body: some View {
-        Text(state.value).font(.system(size: size, weight: .bold)).monospacedDigit().foregroundStyle(state.down ? S.pink : .white).lineLimit(1).fixedSize()
+        Text(state.value).font(.ts(size, strong: true)).monospacedDigit().foregroundStyle(state.down ? S.pink : .white).lineLimit(1).fixedSize()
     }
 }
 
@@ -116,7 +89,7 @@ struct ReadingBody: View {
     let state: ReadingState
     var body: some View {
         VStack(spacing: 6) {
-            Text(state.line).font(.system(size: 13)).foregroundStyle(.white.opacity(0.74)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+            Text(state.line).font(.ts(13)).foregroundStyle(.white.opacity(0.74)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
             LiveCredit()
         }
     }
@@ -128,7 +101,7 @@ struct ReadingLive: Widget {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     ReadingLead(kind: ctx.attributes.kind, state: ctx.state)
-                    Text(ctx.state.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(ctx.state.title).font(.ts(15, strong: true)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 4)
                 }
                 .frame(height: 28)
@@ -142,7 +115,7 @@ struct ReadingLive: Widget {
             let a = ctx.attributes, s = ctx.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
-                    Text(s.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(s.title).font(.ts(15, strong: true)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity).frame(height: 22)
                 }
                 DynamicIslandExpandedRegion(.bottom) { ReadingBody(state: s).padding(.horizontal, 4) }

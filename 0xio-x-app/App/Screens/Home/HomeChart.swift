@@ -12,13 +12,15 @@ struct HomeTotal: View {
 
     var body: some View {
         let c = model.catalog, p = model.plainPortfolio, px = model.prices
-        let total = c.map { Valuation.total(p, px, $0, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed + model.predict.world.value } ?? 0
+        let total = model.totalValue ?? 0, now = Int64(model.now.timeIntervalSince1970)
         let day = c.map { Valuation.dayChange(p, px, $0, opens: model.feed?.opens ?? [:]) } ?? 0
-        let series = seriesFor(total, p)
+        let ranges = model.chainSession ? HistoryRange.allCases.filter { model.portfolioHistory.available($0, now: now) } : HistoryRange.allCases
+        let real = model.chainSession && range != .day ? model.portfolioHistory.series(range, now: now, current: total) : nil
+        let series = real?.values ?? seriesFor(total, p)
         let idx = scrub.map { Int(($0 * Double(max(0, series.count - 1))).rounded()) }
         let shown = idx.map { series[$0] } ?? total
         let delta = idx.map { series[$0] - (series.first ?? 0) } ?? (range == .day ? day : total - (series.first ?? total))
-        let suffix = idx.map { (range == .day ? " at " : " on ") + when(back: series.count - 1 - $0) } ?? range.suffix
+        let suffix = idx.map { i in (range == .day ? " at " : " on ") + (real.map { label($0.times[i]) } ?? when(back: series.count - 1 - i)) } ?? range.suffix
         let empty = total < 0.01
         VStack(alignment: .leading, spacing: 0) {
             if compact {
@@ -75,11 +77,13 @@ struct HomeTotal: View {
             .accessibilityElement()
             .accessibilityLabel("Total chart")
             .accessibilityValue(Format.usd(shown))
-            PSeg(items: HistoryRange.allCases.map { ($0, $0.label) }, selection: $range, font: .x(.value))
+            PSeg(items: ranges.map { ($0, $0.label) }, selection: $range, font: .x(.value))
                 .padding(.top, 12)
-                .opacity(empty ? 0.5 : 1)
-                .allowsHitTesting(!empty)
+                .opacity(ranges.count < 2 ? 0 : empty ? 0.5 : 1)
+                .allowsHitTesting(!empty && ranges.count > 1)
+                .accessibilityHidden(ranges.count < 2)
         }
+        .onChange(of: ranges) { _, rs in if !rs.contains(range) { range = .day } }
         .onChange(of: range) { _, r in
             loading = true
             Task {
@@ -99,6 +103,13 @@ struct HomeTotal: View {
         }
         let shape = shapes[range] ?? []
         return shape.isEmpty ? [total] : shape.map { $0 * total }
+    }
+
+    func label(_ t: Int64) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = range.rawValue >= HistoryRange.year.rawValue ? "MMM d, yyyy" : range == .week ? "MMM d HH:mm" : "MMM d"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
     }
 
     func when(back: Int) -> String {

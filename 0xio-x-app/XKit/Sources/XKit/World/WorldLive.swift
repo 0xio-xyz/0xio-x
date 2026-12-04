@@ -99,6 +99,7 @@ public protocol WorldSource: Sendable {
     func market(_ ticker: String) async throws -> WorldMarket
     func book(_ ticker: String) async throws -> WorldBook
     func history(_ ticker: String, from: Int64, to: Int64) async throws -> [WorldPoint]
+    func trades5m(_ ticker: String) async throws -> Int
     func positions(_ wallet: String) async throws -> [WorldPosition]
     func redemptions(_ wallet: String) async throws -> [WorldRedeemRow]
     func verify(_ market: WorldMarket, chain: WorldChain) async throws
@@ -166,6 +167,8 @@ public struct WorldLiveSource: WorldSource {
         let q = [("startTs", String(from)), ("endTs", String(to)), ("resolution", String(WorldHistory.resolution(for: to - from)))]
         return try WorldHistory.parse(try await get("market/" + checked(ticker) + "/percentage-history", q))
     }
+
+    public func trades5m(_ ticker: String) async throws -> Int { try WorldHappening.count(try await get("market/" + checked(ticker) + "/trades5m")) }
 
     public func positions(_ wallet: String) async throws -> [WorldPosition] {
         guard PublicKey(base58: wallet) != nil else { throw WorldError.badResponse }

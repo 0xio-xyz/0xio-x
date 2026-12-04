@@ -138,10 +138,4 @@ public struct ReadingActivity: ActivityAttributes {
     public let option: String
     public init(kind: String, option: String) { self.kind = kind; self.option = option }
 }
-
-public struct FlowActivity: ActivityAttributes {
-    public typealias ContentState = FlowState
-    public let network: String
-    public init(network: String) { self.network = network }
-}
 #endif

@@ -5,8 +5,15 @@ struct HomeSections: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let edit = model.homeEditing
-        ReorderStack(ids: model.signals.settings.sections, spacing: 18, enabled: edit, mode: .handle, demoName: "sections", commit: { o in model.signals.update { $0.sections = o } }) { s, dragging, g in
+        let edit = model.homeEditing, all = model.signals.settings.sections
+        let shown = all.filter { s in
+            switch s {
+            case .lend: model.homeLendShown
+            case .happening: model.happeningShown
+            default: true
+            }
+        }
+        ReorderStack(ids: shown, spacing: 18, enabled: edit, mode: .handle, demoName: "sections", commit: { o in model.signals.update { $0.sections = HomeSection.merge(o, into: $0.sections) } }) { s, dragging, g in
             SectionBlock(section: s, edit: edit, handle: g)
                 .background { if edit { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(dragging ? X.paper : X.ink.opacity(0.04)) } }
         }
@@ -22,8 +29,22 @@ struct SectionBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(section.name).font(.x(.title)).lineLimit(1)
-                Spacer(minLength: 8)
+                if section == .lend {
+                    Button { model.openLendPositions() } label: {
+                        HStack(spacing: 8) {
+                            Text(section.name).font(.x(.title)).lineLimit(1)
+                            Spacer(minLength: 8)
+                            LendEarned()
+                        }
+                        .foregroundStyle(X.ink)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPress())
+                    .disabled(edit || !model.lend.loaded || model.lend.failed)
+                } else {
+                    Text(section.name).font(.x(.title)).lineLimit(1)
+                    Spacer(minLength: 8)
+                }
                 if section == .positions { SortPill() }
                 if edit, let handle {
                     DragHandle().gesture(handle).padding(.trailing, -10).accessibilityLabel("Move " + section.name)
@@ -36,6 +57,8 @@ struct SectionBlock: View {
             switch section {
             case .total: HomeTotal(compact: true)
             case .positions: PositionList(edit: edit)
+            case .lend: HomeLend()
+            case .happening: HomeHappening()
             case .market:
                 HomeTiles()
                 DataCredit().padding(.top, 8)
@@ -133,7 +156,7 @@ struct PositionLineRow: View {
                     .accessibilityLabel(line.odds == nil ? "to liquidation" : "liquidation odds 24h")
                 Text(Format.signedUSD(line.pnl)).font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize()
                     .foregroundStyle(red ? X.paper : line.pnl < 0 ? X.down : X.up)
-                    .frame(width: 76, alignment: .trailing)
+                    .frame(minWidth: 76, alignment: .trailing)
                 if let handle { DragHandle(light: red).gesture(handle).padding(.trailing, -10).accessibilityLabel("Reorder " + p.symbol) }
             }
             .foregroundStyle(red ? X.paper : X.ink)

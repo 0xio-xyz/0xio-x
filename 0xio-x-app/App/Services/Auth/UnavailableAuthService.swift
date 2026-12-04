@@ -10,6 +10,7 @@ struct UnavailableAuthService: AuthService {
     func passkeySignup() async throws -> AuthSession { throw AuthError.notSetUp }
     func linkPasskey(displayName: String) async throws { throw AuthError.notSetUp }
     func hasPasskey() async -> Bool { false }
+    func passkeyCount() async -> Int? { nil }
     func prepareWallet(_ session: AuthSession) async throws -> AuthUser { throw AuthError.notSetUp }
     func accessToken() async throws -> String { throw AuthError.notSetUp }
     func signSolana(_ tx: [UInt8], address: String) async throws -> [UInt8] { throw AuthError.notSetUp }

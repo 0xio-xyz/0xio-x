@@ -24,6 +24,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
     public var quietFrom = 22 * 60
     public var quietTo = 7 * 60
     public var asked = false
+    public var prices: [PriceLevel] = []
 
     public init() {}
 
@@ -35,6 +36,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? def }
         func h(_ k: Legacy, _ def: Int) -> Int { ((try? l.decodeIfPresent(Int.self, forKey: k)) ?? nil).map { min(23, max(0, $0)) * 60 } ?? def }
         off = v(.off, z.off); showAmounts = v(.showAmounts, z.showAmounts); asked = v(.asked, z.asked)
+        prices = v(.prices, z.prices).filter(\.valid)
         quietFrom = QuietMath.wrap(v(.quietFrom, h(.quietStart, z.quietFrom))); quietTo = QuietMath.wrap(v(.quietTo, h(.quietEnd, z.quietTo)))
         quietOn = v(.quietOn, z.quietOn) && quietFrom != quietTo
     }
@@ -118,7 +120,7 @@ public enum AlertEvent: Equatable, Sendable, Codable {
     case lendWarn(health: Double, warn: Double, mover: String?, move: Double?)
     case lendCritical(health: Double, symbol: String?, liquidation: Double?)
     case lendRate(symbol: String, apy: Double, was: Double, best: String?, bestAPY: Double?)
-    case keeperFilled(symbol: String, name: String, price: Double, liquidation: Double?)
+    case keeperFilled(symbol: String, name: String, price: Double, liquidation: Double?, close: Bool = false)
     case keeperFailed(symbol: String, reason: KeeperFail, maxPrice: Double?, back: Double?, token: String)
     case trigger(symbol: String, profit: Bool, price: Double, name: String, pnl: Double)
     case predictWon(market: String, name: String, winner: Outcome, claim: Double)
@@ -152,7 +154,7 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case .lendWarn: "lend-warn"
         case .lendCritical: "lend-critical"
         case .lendRate(let s, _, _, _, _): "rate-" + s
-        case .keeperFilled(let s, _, _, _): "keeper-" + s
+        case .keeperFilled(let s, _, _, _, _): "keeper-" + s
         case .keeperFailed(let s, _, _, _, _): "keeper-fail-" + s
         case .trigger(let s, let p, _, _, _): (p ? "tp-" : "sl-") + s
         case .predictWon(let m, _, _, _), .predictLost(let m, _, _, _, _), .predictSettled(let m, _, _): "predict-" + m
@@ -166,16 +168,16 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case let .healthDropping(h): "Borrow health " + String(format: "%.2f", h)
         case let .filled(s, side, _, _): (side == .long ? "Long " : "Short ") + s + " filled"
         case let .notFilled(s, _): s + " limit not filled"
-        case .funding(_, _, let a): a < 0 ? "Funding paid" : "Funding received"
-        case let .arrived(_, _, p): p ? "Private receive" : "Cash added"
-        case let .price(s, _, c, t): s + (c < 0 ? " under " : " over ") + Format.usd(t, digits: 0)
+        case .funding(_, _, let a): a < 0 ? "Now paying funding" : "Now earning funding"
+        case let .arrived(_, _, p): p ? "Private receive" : "Money in"
+        case let .price(s, px, _, t): s + (px < t ? " under " : " over ") + Format.price(t)
         case let .flowSpike(s, m, _): s + (m < 0 ? " net sell spike" : " net buy spike")
         case let .crowdingFlip(s, _, _): s + " turned leverage-led"
         case let .moodExtreme(v): "Mood entered " + MoodMath.word(v).lowercased()
         case let .lendWarn(h, _, _, _): "Lend health " + Format.group(h, digits: 2)
         case .lendCritical: "Repay to stay safe"
         case let .lendRate(s, a, _, _, _): s + " now earns " + Format.apy(a)
-        case let .keeperFilled(_, n, _, _): "Opened " + n
+        case let .keeperFilled(_, n, _, _, c): (c ? "Closed " : "Opened ") + n
         case .keeperFailed: "Order not filled"
         case let .trigger(_, p, px, _, _): (p ? "Take profit at " : "Stop loss at ") + Format.price(px)
         case let .predictWon(_, n, w, _): w.label + " won: " + PredictName.short(n)
@@ -199,10 +201,11 @@ public enum AlertEvent: Equatable, Sendable, Codable {
             return amounts ? "Expired at " + Format.usd(l) : "Expired"
         case let .funding(s, lev, a):
             let name = s + "-PERP " + Format.leverageShort(lev)
-            return amounts ? Format.usd(abs(a)) + " on " + name : name
+            return amounts ? Format.usd(abs(a)) + " per 8h on " + name : name
         case let .arrived(s, a, p):
             if p { return "" }
-            return amounts ? Format.usd(a) + " " + s : s
+            guard amounts else { return s }
+            return s == "USDC" || s == "USDT" || s == "CASH" ? Format.usd(a) + " " + s : Format.quantity(a, digits: 4) + " " + s
         case let .price(s, px, c, _):
             let ch = Format.percent(c)
             return amounts ? Format.usd(px) + " " + ch : s + " " + ch
@@ -221,7 +224,7 @@ public enum AlertEvent: Equatable, Sendable, Codable {
         case let .lendRate(_, a, was, b, ba):
             let best = b.flatMap { b in ba.flatMap { $0 > a ? " " + b + " earns " + Format.apy($0) + " today." : nil } } ?? ""
             return (a < was ? "Down" : "Up") + " from " + Format.apy(was) + "." + best
-        case let .keeperFilled(_, _, px, l):
+        case let .keeperFilled(_, _, px, l, _):
             return "Filled at " + Format.price(px) + "." + (l.map { " Liquidation " + Format.price($0) + "." } ?? "")
         case let .keeperFailed(_, r, mx, back, tok):
             switch r {
@@ -333,5 +336,97 @@ public struct LiveRisk: Codable, Hashable, Sendable {
     public func changed(from o: LiveRisk) -> Bool {
         title != o.title || level != o.level || abs(distance - o.distance) >= 0.0005 || abs(mark - o.mark) / max(o.mark, 1e-9) >= 0.0005
             || abs((odds ?? 0) - (o.odds ?? 0)) >= 0.001 || abs((pnl ?? 0) - (o.pnl ?? 0)) >= 0.01 || tp != o.tp || sl != o.sl || warn != o.warn || amounts != o.amounts
+    }
+}
+
+public struct PriceLevel: Codable, Equatable, Sendable, Identifiable {
+    public static let most = 12
+    public let symbol: String
+    public var above: Double?
+    public var below: Double?
+    public var id: String { symbol }
+
+    public init(symbol: String, above: Double? = nil, below: Double? = nil) { self.symbol = symbol; self.above = above; self.below = below }
+
+    public var valid: Bool {
+        !symbol.isEmpty && [above, below].allSatisfy { $0.map { $0.isFinite && $0 > 0 } ?? true } && (above == nil || below == nil || below! < above!)
+    }
+}
+
+public struct PriceWatch: Sendable, Equatable {
+    var armed: [String: Bool] = [:]
+    public init() {}
+
+    public static let rearm = 0.005
+
+    public mutating func check(_ l: PriceLevel, price p: Double) -> Double? {
+        guard p > 0, p.isFinite else { return nil }
+        var hit: Double?
+        if let a = l.above {
+            let k = l.symbol + ">"
+            if let armed = armed[k] {
+                if armed, p >= a { hit = a; self.armed[k] = false } else if !armed, p < a * (1 - Self.rearm) { self.armed[k] = true }
+            } else { self.armed[k] = p < a }
+        }
+        if let b = l.below {
+            let k = l.symbol + "<"
+            if let armed = armed[k] {
+                if armed, p <= b { hit = hit ?? b; self.armed[k] = false } else if !armed, p > b * (1 + Self.rearm) { self.armed[k] = true }
+            } else { self.armed[k] = p > b }
+        }
+        return hit
+    }
+}
+
+public enum FundingWatch {
+    public static func cost8h(side: Side, notional: Double, funding8hPct: Double) -> Double {
+        notional * funding8hPct / 100 * (side == .long ? 1 : -1)
+    }
+
+    public static func flipped(was: Bool?, paying: Bool) -> Bool { was == false && paying }
+}
+
+public enum Incoming {
+    public struct Transfer: Sendable, Equatable { public let symbol: String; public let amount: Double }
+
+    public static let dust: [String: Double] = ["SOL": 0.001, "USDC": 0.01, "CASH": 0.01]
+
+    public static func parse(_ tx: [String: Any], owner: String, mints: [String: String]) -> [Transfer] {
+        guard let t = tx["transaction"] as? [String: Any], let msg = t["message"] as? [String: Any], let meta = tx["meta"] as? [String: Any],
+              meta["err"] is NSNull || meta["err"] == nil, var keys = msg["accountKeys"] as? [String] else { return [] }
+        let signers = ((msg["header"] as? [String: Any])?["numRequiredSignatures"] as? Int) ?? 1
+        guard !keys.prefix(signers).contains(owner) else { return [] }
+        if let l = meta["loadedAddresses"] as? [String: Any] { keys += (l["writable"] as? [String] ?? []) + (l["readonly"] as? [String] ?? []) }
+        var out: [Transfer] = []
+        if let i = keys.firstIndex(of: owner), let pre = meta["preBalances"] as? [NSNumber], let post = meta["postBalances"] as? [NSNumber], i < pre.count, i < post.count {
+            let d = (post[i].doubleValue - pre[i].doubleValue) / 1e9
+            if d >= dust["SOL"] ?? 0 { out.append(Transfer(symbol: "SOL", amount: d)) }
+        }
+        func sum(_ k: String, _ mint: String) -> Double {
+            (meta[k] as? [[String: Any]] ?? []).filter { $0["owner"] as? String == owner && $0["mint"] as? String == mint }.reduce(0.0) { acc, b in
+                let ui = b["uiTokenAmount"] as? [String: Any]
+                let raw = Double(ui?["amount"] as? String ?? "") ?? 0, dec = ui?["decimals"] as? Int ?? 0
+                return acc + raw / pow(10, Double(dec))
+            }
+        }
+        for (mint, symbol) in mints.sorted(by: { $0.value < $1.value }) {
+            let d = sum("postTokenBalances", mint) - sum("preTokenBalances", mint)
+            if d >= dust[symbol] ?? 0.000001 { out.append(Transfer(symbol: symbol, amount: d)) }
+        }
+        return out
+    }
+}
+
+public extension SolanaRPC {
+    func signatures(_ address: String, until: String?, limit: Int = 20) async throws -> [String] {
+        var o: [String: Any] = ["limit": min(limit, 50), "commitment": "confirmed"]
+        if let until { o["until"] = until }
+        let r = try await call("getSignaturesForAddress", [address, o]) as? [[String: Any]] ?? []
+        return r.compactMap { $0["signature"] as? String }
+    }
+
+    func incoming(_ signature: String, owner: String, mints: [String: String]) async throws -> [Incoming.Transfer] {
+        guard let tx = try await call("getTransaction", [signature, ["encoding": "json", "commitment": "confirmed", "maxSupportedTransactionVersion": 0]]) as? [String: Any] else { return [] }
+        return Incoming.parse(tx, owner: owner, mints: mints)
     }
 }

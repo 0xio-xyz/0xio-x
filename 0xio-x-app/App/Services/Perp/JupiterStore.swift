@@ -30,6 +30,7 @@ final class JupiterStore {
     private(set) var revision = 0
     private(set) var requests: [(PublicKey, JupiterPositionRequest)] = []
     var job: JupiterJob?
+    @ObservationIgnored var beforeSend: ((JupiterTrade) async -> Void)?
 
     init(source: (any JupiterSource)?, auth: any AuthService) {
         self.source = source
@@ -132,6 +133,7 @@ final class JupiterStore {
             job?.state = .notDone(.rejected)
             return
         }
+        await beforeSend?(again)
         let started = Date()
         let tx: [UInt8]
         do {

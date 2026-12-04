@@ -24,8 +24,8 @@ struct XApp: App {
                 .onOpenURL { model.open($0) }
         }
         .onChange(of: phase) { _, p in
-            if p == .active { model.alerts.becameActive(); model.watchRisk() }
-            if p == .background { BackgroundRefresh.schedule() }
+            if p == .active { model.alerts.becameActive(); model.watchRisk(); if model.phase == .main { model.lock.active() } }
+            if p == .background { BackgroundRefresh.schedule(); model.lock.background() }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.id)) {
             BackgroundRefresh.schedule()

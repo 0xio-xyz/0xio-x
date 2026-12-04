@@ -58,7 +58,7 @@ struct MoodArc: View, Animatable {
             }
             let a = Double.pi * (1 - Double(mark) / Double(n - 1))
             if number {
-                let v = Int(value.rounded()), text = Text("\(v)").font(.system(size: (v >= 100 ? 25 : 30) * u, weight: .heavy)).foregroundStyle(ink)
+                let v = Int(value.rounded()), text = Text("\(v)").font(.ts((v >= 100 ? 25 : 30) * u, strong: true)).foregroundStyle(ink)
                 g.draw(text, at: CGPoint(x: cx, y: 49 * u), anchor: .bottom)
             } else {
                 let hub = 3.2 * u, line = max(px, 2.6 * u)
@@ -83,7 +83,7 @@ struct MoodWord: View {
     var size: CGFloat = 13
     var dark = false
     var body: some View {
-        Text(MoodMath.word(value)).font(.system(size: size, weight: .bold)).foregroundStyle(MoodZone(Double(value)).color(dark: dark)).lineLimit(1)
+        Text(MoodMath.word(value)).font(.ts(size, strong: true)).foregroundStyle(MoodZone(Double(value)).color(dark: dark)).lineLimit(1)
     }
 }
 
@@ -98,7 +98,7 @@ struct MoodHead: View {
     var dark = false
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value.map(String.init) ?? " ").font(.system(size: size, weight: .heavy)).monospacedDigit().lineLimit(1).fixedSize()
+            Text(value.map(String.init) ?? " ").font(.ts(size, strong: true)).monospacedDigit().lineLimit(1).fixedSize()
             if let value { MoodWord(value: value, size: word, dark: dark).fixedSize() }
         }
     }
@@ -109,8 +109,8 @@ struct MoodPair: View {
     let value: Int?
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(live: 0x5F5E59))
-            Text(value.map(String.init) ?? " ").font(.system(size: 15, weight: .bold)).monospacedDigit()
+            Text(label).font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59))
+            Text(value.map(String.init) ?? " ").font(.ts(15, strong: true)).monospacedDigit()
         }
         .lineLimit(1)
     }
@@ -130,8 +130,8 @@ struct MoodWidgetBody: View {
             HStack(spacing: 8) {
                 MoodArc(value: x, dots: 15, dot: 6.4, dark: true).frame(width: 58)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(v.map(String.init) ?? " ").font(.system(size: 24, weight: .heavy)).monospacedDigit()
-                    if let v { MoodWord(value: v, dark: true).minimumScaleFactor(0.75) } else { Text(" ").font(.system(size: 13)) }
+                    Text(v.map(String.init) ?? " ").font(.ts(24, strong: true)).monospacedDigit()
+                    if let v { MoodWord(value: v, dark: true).minimumScaleFactor(0.75) } else { Text(" ").font(.ts(13)) }
                 }
                 .foregroundStyle(.white)
                 Spacer(minLength: 0)
@@ -139,9 +139,9 @@ struct MoodWidgetBody: View {
         case .medium:
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Crypto mood").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1)
+                    Text("Crypto mood").font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("Data by CoinGecko API").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1).fixedSize()
+                    Text("Data by CoinGecko API").font(.ts(11, strong: true)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: 14) {
                     MoodArc(value: x).frame(width: 132)
@@ -156,7 +156,7 @@ struct MoodWidgetBody: View {
             }
         case .small:
             VStack(alignment: .leading, spacing: 4) {
-                Text("Crypto mood").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(live: 0x5F5E59))
+                Text("Crypto mood").font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59))
                 MoodArc(value: x).frame(maxWidth: .infinity).padding(.top, 4)
                 Spacer(minLength: 0)
                 MoodHead(value: v, size: 24, word: 13).foregroundStyle(Color(live: 0x0B0B0B))
@@ -175,9 +175,9 @@ struct StocksWidgetBody: View {
         if medium {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Stocks mood").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1)
+                    Text("Stocks mood").font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("Data by CoinGecko API").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1).fixedSize()
+                    Text("Data by CoinGecko API").font(.ts(11, strong: true)).foregroundStyle(Color(live: 0x5F5E59)).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: 14) {
                     MoodArc(value: x).frame(width: 132)
@@ -198,7 +198,7 @@ struct StocksWidgetBody: View {
             .opacity(mood == nil ? 0.4 : 1)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Stocks mood").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(live: 0x5F5E59))
+                Text("Stocks mood").font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59))
                 MoodArc(value: x).frame(maxWidth: .infinity).padding(.top, 4)
                 Spacer(minLength: 0)
                 MoodHead(value: v, size: 24, word: 13).foregroundStyle(Color(live: 0x0B0B0B))
@@ -209,8 +209,8 @@ struct StocksWidgetBody: View {
 
     func pair(_ l: String, _ v: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(l).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(live: 0x5F5E59))
-            Text(v).font(.system(size: 15, weight: .bold)).monospacedDigit()
+            Text(l).font(.ts(13, strong: true)).foregroundStyle(Color(live: 0x5F5E59))
+            Text(v).font(.ts(15, strong: true)).monospacedDigit()
         }
         .lineLimit(1)
     }

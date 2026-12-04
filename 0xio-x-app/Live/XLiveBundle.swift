@@ -10,7 +10,6 @@ struct XLiveBundle: WidgetBundle {
         PredictActivityLive()
         OddsLive()
         CrowdingLive()
-        FlowLive()
         ReadingLive()
         OddsWidget()
         FlowWidget()

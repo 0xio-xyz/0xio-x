@@ -37,6 +37,7 @@ protocol AuthService: Sendable {
     func passkeySignup() async throws -> AuthSession
     func linkPasskey(displayName: String) async throws
     func hasPasskey() async -> Bool
+    func passkeyCount() async -> Int?
     func prepareWallet(_ session: AuthSession) async throws -> AuthUser
     func accessToken() async throws -> String
     func signSolana(_ tx: [UInt8], address: String) async throws -> [UInt8]

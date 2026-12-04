@@ -97,6 +97,7 @@ struct TradeGallery: View {
                     case "trade-widgets": widgets(g.size.width)
                     case "trade-widgets2": accessories()
                     case "trade-settings": TradeAlerts().padding(.horizontal, 20)
+                    case "trade-slide": VStack { Spacer(); SlideToConfirm(label: "Slide to long") {}.padding(.horizontal, 20).padding(.bottom, 24) }.background(X.sheet)
                     case "trade-lock": lock(g.size.width, page: 1)
                     case "trade-lock2": lock(g.size.width, page: 2)
                     case "trade-islands2": islands2()
@@ -108,7 +109,7 @@ struct TradeGallery: View {
             }
             .scrollIndicators(.hidden)
         }
-        .background(kind.hasPrefix("trade-islands") || kind == "trade-settings" ? AnyShapeStyle(X.paper) : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x3B4250), Color(hex: 0x1D2230), Color(hex: 0x0F1117)], startPoint: .top, endPoint: .bottom)))
+        .background(kind.hasPrefix("trade-islands") || kind == "trade-settings" || kind == "trade-slide" ? AnyShapeStyle(X.paper) : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x3B4250), Color(hex: 0x1D2230), Color(hex: 0x0F1117)], startPoint: .top, endPoint: .bottom)))
         .ignoresSafeArea(edges: .bottom)
     }
 

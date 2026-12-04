@@ -11,6 +11,7 @@ struct LiveWatchState: Codable, Equatable {
     var resolved: [String: Bool] = [:]
     var stuck: [String: Int64] = [:]
     var tracked: [String: TrackedPosition] = [:]
+    var funding: [String: Bool]?
 }
 
 struct TrackedPosition: Codable, Equatable {
@@ -43,6 +44,11 @@ final class LiveCenter {
     @ObservationIgnored private var asked = false
     @ObservationIgnored private var jobsSeen = ""
     @ObservationIgnored private var activitiesAt = Date.distantPast
+    @ObservationIgnored private var predictStart: Data?
+    @ObservationIgnored private var predictStartTask: Task<Void, Never>?
+    @ObservationIgnored private var quiet: [String: Date] = [:]
+    @ObservationIgnored private var cancelled: [UInt32: Date] = [:]
+    @ObservationIgnored private var priceWatch = PriceWatch()
 
     static var group: String { AppConfig.value("XAppGroup") }
 
@@ -59,6 +65,16 @@ final class LiveCenter {
     init(sink: any PushTokenSink) {
         self.sink = sink
         RemoteToken.onChange = { [weak self] _ in self?.registered["alerts"] = nil }
+        guard sink.live else { return }
+        if #available(iOS 17.2, *) {
+            predictStartTask = Task { [weak self] in
+                for await t in Activity<PredictActivity>.pushToStartTokenUpdates {
+                    guard let self else { return }
+                    self.predictStart = t
+                    self.registered["predict"] = nil
+                }
+            }
+        }
     }
 
     func load(_ s: Scope?) {
@@ -68,8 +84,11 @@ final class LiveCenter {
         keeperJob = nil
         registered = [:]
         registeredAt = [:]
+        quiet = [:]
+        cancelled = [:]
         lendTokenTask?.cancel()
         lendToken = nil
+        priceWatch = PriceWatch()
         guard let s else { levels = LiveLevels(); watch = LiveWatchState(); return }
         levels = store.load(s)
         watch = UserDefaults.standard.data(forKey: s.key("live-watch")).flatMap { try? JSONDecoder().decode(LiveWatchState.self, from: $0) } ?? LiveWatchState()
@@ -88,7 +107,7 @@ final class LiveCenter {
     }
 
     func stop() {
-        if let s = scope, sink.live { for k in ["alerts", "lend", "predict"] { Task { [sink] in await sink.unregisterLive(kind: k, scope: s) } } }
+        if let s = scope, sink.live { for k in ["alerts", "lend", "predict", "trigger", "velocity", "keeper"] { Task { [sink] in await sink.unregisterLive(kind: k, scope: s) } } }
         load(nil)
         Task {
             await Islands.end(LendActivity.self)
@@ -164,6 +183,12 @@ final class LiveCenter {
                 if let e = Self.closed(tp) { events.append(e) }
             }
         }
+        events += fundingEvents(m, entries: entries)
+        for l in m.alerts.settings.prices {
+            let px = m.prices[l.symbol]
+            if let hit = priceWatch.check(l, price: px) { events.append(.price(symbol: l.symbol, price: px, change: m.feed?.change(l.symbol) ?? 0, threshold: hit)) }
+        }
+        Task { await m.moneyIn.poll(m) }
         events += keeperEvents(m)
         events += predictEvents(m, now: Int64(t))
         if !events.isEmpty || t % 60 == 0 { saveWatch() }
@@ -208,16 +233,29 @@ final class LiveCenter {
         return LendLiq(symbol: r.name, price: px, now: now)
     }
 
+    func fundingEvents(_ m: AppModel, entries: [(Position, PositionQuote)]) -> [AlertEvent] {
+        var out: [AlertEvent] = [], next: [String: Bool] = [:]
+        for (pos, q) in entries {
+            guard let f = m.signals.asset(pos.symbol)?.funding8hPct, f.isFinite else { continue }
+            let cost = FundingWatch.cost8h(side: pos.side, notional: pos.size * q.mark, funding8hPct: f), paying = cost > 0
+            next[pos.id] = paying
+            if FundingWatch.flipped(was: watch.funding?[pos.id], paying: paying) { out.append(.funding(symbol: pos.symbol, leverage: pos.leverage, amount: -cost)) }
+        }
+        if !entries.isEmpty || m.perps.loaded { watch.funding = next }
+        return out
+    }
+
     func keeperEvents(_ m: AppModel) -> [AlertEvent] {
         let j = m.perps.jupiter.job
         defer { keeperJob = j }
-        guard let j, j != keeperJob else { return [] }
+        guard let j, j != keeperJob, [.open, .decrease, .close].contains(j.review.kind) else { return [] }
         let r = j.review, name = r.market + " " + (r.leverage.map { Format.leverageShort(($0 * 10).rounded() / 10) } ?? "") + " " + (r.side?.rawValue ?? "")
         switch j.state {
         case .done:
             guard keeperJob?.state != j.state else { return [] }
             forgetKeeper(r.request)
-            return [.keeperFilled(symbol: r.market, name: name, price: Double(r.estimatedPrice) / 1e6, liquidation: r.liquidation.map { Double($0) / 1e6 })]
+            let close = r.kind != .open
+            return [.keeperFilled(symbol: r.market, name: name, price: Double(r.estimatedPrice) / 1e6, liquidation: close ? nil : r.liquidation.map { Double($0) / 1e6 }, close: close)]
         case .notDone(let f):
             guard keeperJob?.state != j.state, f != .rejected else { return [] }
             forgetKeeper(r.request)
@@ -256,8 +294,22 @@ final class LiveCenter {
         return out
     }
 
+    func worldRows(_ m: AppModel, now t: Int64) -> [PredictRow] {
+        let w = m.predict.world
+        guard let s = scope, w.scope == s else { return [] }
+        return Dictionary(grouping: w.positions, by: \.marketTicker).compactMap { ticker, ps -> PredictRow? in
+            guard let mk = w.listed(ticker), let end = mk.closeTime else { return nil }
+            let yes = Double(ps.filter { $0.side == .yes }.reduce(0) { $0 + $1.size }) / 1e6, no = Double(ps.filter { $0.side == .no }.reduce(0) { $0 + $1.size }) / 1e6
+            guard yes > 0 || no > 0 else { return nil }
+            let side: Outcome = yes >= no ? .yes : .no, c = w.yes(mk) ?? 0.5
+            let value = ps.reduce(0.0) { $0 + Double($1.marketValue ?? 0) / 1e6 }
+            let phase: PredictLivePhase = mk.settled ? (mk.winner == side ? .won : .lost) : end > t ? .open : .waiting
+            return PredictRow(id: ticker, name: mk.label, endTS: end, chance: c, side: side, shares: side == .yes ? yes : no, value: value, phase: phase, claim: 0)
+        }
+    }
+
     func predictRows(_ m: AppModel, now t: Int64) -> [PredictRow] {
-        m.predict.list.compactMap { l -> PredictRow? in
+        (m.predict.list.compactMap { l -> PredictRow? in
             guard let h = m.predict.holding(l.id), h.yes > 0 || h.no > 0 else { return nil }
             let mk = l.market, yes = PredictUnits.usdc(h.yes), no = PredictUnits.usdc(h.no)
             let side: Outcome = yes >= no ? .yes : .no, shares = side == .yes ? yes : no
@@ -265,7 +317,7 @@ final class LiveCenter {
             let phase: PredictLivePhase = mk.resolved ? (mk.winner == side ? .won : .lost) : mk.endTS > t ? .open : .waiting
             let claim = mk.resolved ? (mk.winner == .yes ? yes : mk.winner == .no ? no : 0) : 0
             return PredictRow(id: l.id, name: mk.title, endTS: mk.endTS, chance: c, side: side, shares: shares, value: value, phase: phase, claim: claim)
-        }
+        } + worldRows(m, now: t))
         .sorted { a, b in
             let x = Self.rank(a.phase), y = Self.rank(b.phase)
             return x != y ? x < y : a.endTS < b.endTS
@@ -416,7 +468,7 @@ final class LiveCenter {
             Task { await Islands.end(PredictActivity.self, where: { $0.market == mk }) }
         }
         guard let r = pick else { return }
-        let w = m.predict.listed(r.id)?.market.winner
+        let w = m.predict.listed(r.id)?.market.winner ?? m.predict.world.listed(r.id)?.winner
         let st = PredictLiveState(name: r.name, chance: r.chance, side: r.side, shares: r.shares, value: r.value, endTS: r.endTS, phase: r.phase, winner: w, claim: r.claim, amounts: amounts, asOf: Int(t))
         let id = r.id
         Task {
@@ -449,18 +501,96 @@ final class LiveCenter {
         let lendBody = holdings.isEmpty ? nil : PushBody.lend(scope: s, holdings: holdings, netAPY: m.lend.position.netAPY(m.lend.byAddress), activityToken: lendToken, target)
         send("lend", lendBody)
         let t = Int64(now.timeIntervalSince1970)
+        let world = Dictionary(grouping: m.predict.world.positions, by: \.marketTicker)
         let held = predictRows(m, now: t).filter { $0.phase == .open || $0.phase == .waiting }.compactMap { r -> PredictHeld? in
-            guard let h = m.predict.holding(r.id) else { return nil }
-            return PredictHeld(market: r.id, name: r.name, endTS: r.endTS, yes: PredictUnits.usdc(h.yes), no: PredictUnits.usdc(h.no))
+            if let h = m.predict.holding(r.id) { return PredictHeld(market: r.id, name: r.name, endTS: r.endTS, yes: PredictUnits.usdc(h.yes), no: PredictUnits.usdc(h.no), chance: r.chance) }
+            guard s.network == "solana-mainnet", let ps = world[r.id] else { return nil }
+            let units = { (o: Outcome) in Double(ps.filter { $0.side == o }.reduce(0) { $0 + $1.size }) / 1e6 }
+            return PredictHeld(market: r.id, name: r.name, endTS: r.endTS, yes: units(.yes), no: units(.no), world: true, chance: r.chance)
         }
-        send("predict", held.isEmpty ? nil : PushBody.predict(scope: s, held: held, target))
-        if let j = m.perps.jupiter.job, j.state == .keeper, let r = Optional(j.review) {
+        let running = Islands.active(PredictActivity.self).filter { $0.scope == s.key }.map(\.market)
+        send("predict", held.isEmpty && predictStart == nil ? nil : PushBody.predict(scope: s, held: held, startToken: predictStart, running: running, target))
+        quiet = quiet.filter { now.timeIntervalSince($0.value) < 120 }
+        cancelled = cancelled.filter { now.timeIntervalSince($0.value) < 600 }
+        for w in triggerWatches(m) where quiet[w.request] == nil { send("trigger:" + w.request, PushBody.trigger(scope: s, watch: w, target)) }
+        if let body = velocityBody(m, s, target) { send("velocity", body) }
+        if let j = m.perps.jupiter.job, j.state == .keeper, let r = Optional(j.review), [.open, .decrease, .close].contains(r.kind) {
             let jp = m.perps.jupiter.account?.positions.first { $0.address.base58 == r.position }
             let w = KeeperWatch(request: r.request, position: r.position, sizeBefore: jp.map { Double($0.sizeUsd) / 1e6 } ?? 0, symbol: r.market,
                                 name: r.market + " " + (r.leverage.map { Format.leverageShort(($0 * 10).rounded() / 10) } ?? "") + " " + (r.side?.rawValue ?? ""),
-                                maxPrice: r.limitPrice.map { Double($0) / 1e6 }, collateral: Double(r.collateralIn) / 1e6)
+                                maxPrice: r.limitPrice.map { Double($0) / 1e6 }, collateral: Double(r.collateralIn) / 1e6, increase: r.kind == .open)
             send("keeper:" + r.request, PushBody.keeper(scope: s, watch: w, activityToken: nil, target))
         }
+    }
+}
+
+extension LiveCenter {
+    func triggerWatches(_ m: AppModel) -> [TriggerWatch] {
+        let jup = m.perps.jupiter
+        guard let s = jup.scope else { return [] }
+        return (jup.account?.positions ?? []).flatMap { p -> [TriggerWatch] in
+            guard let mk = JupiterMarket.of(custody: p.custody) else { return [] }
+            let id = JupiterBook.positionID(s, p), pos = m.perps.entries.first { $0.0.id == id }?.0
+            let name = pos.map(PerpRowName.of) ?? mk.rawValue + " " + p.side.rawValue
+            return jup.triggers(p).compactMap { k, r in
+                guard let px = r.triggerPrice, let above = r.triggerAbove else { return nil }
+                return TriggerWatch(request: k.base58, position: p.address.base58, symbol: mk.rawValue, name: name, side: p.side, takeProfit: above == (p.side == .long),
+                                    price: Double(px) / 1e6, entry: Double(p.price) / 1e6, sizeBefore: Double(p.sizeUsd) / 1e6)
+            }
+        }.prefix(20).map { $0 }
+    }
+
+    func velocityBody(_ m: AppModel, _ s: Scope, _ t: PushTarget) -> Data? {
+        guard let u = m.perps.account?.user, m.perps.scope == s else { return nil }
+        let markets = m.perps.entries.compactMap { pos, _ -> VelocityWatchMarket? in
+            guard m.perps.owns(pos.id), !m.perps.jupiter.owns(pos.id), let i = pos.id.split(separator: ":").last.flatMap({ UInt16($0) }) else { return nil }
+            return VelocityWatchMarket(index: i, symbol: pos.symbol, name: PerpRowName.of(pos))
+        }
+        return PushBody.velocity(scope: s, account: u.address.base58, markets: markets, cancelled: cancelled.keys.sorted(), t)
+    }
+
+    @MainActor final class Once {
+        var c: CheckedContinuation<Void, Never>?
+        func finish() { c?.resume(); c = nil }
+    }
+
+    static func bounded(_ work: @escaping @MainActor () async -> Void) async {
+        let once = Once()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            once.c = c
+            Task { @MainActor in await work(); once.finish() }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(3)); once.finish() }
+        }
+    }
+
+    func beforeJupiter(_ trade: JupiterTrade, _ m: AppModel) async {
+        guard let s = scope, sink.live, let d = sink.target?.device, trade.scope == s else { return }
+        let reqs: [String]
+        switch trade.intent {
+        case .cancel(let k, _), .edit(let k, _, _, _): reqs = [k.base58]
+        case .close: reqs = m.perps.jupiter.requests.filter { $0.1.position == trade.position && $0.1.type == .trigger && !$0.1.executed }.map { $0.0.base58 }
+        default: return
+        }
+        let now = Date()
+        for r in reqs { quiet[r] = now; registered["trigger:" + r] = nil }
+        let sink = sink
+        for r in reqs { await Self.bounded { await sink.unregisterRaw(PushBody.unregisterTrigger(scope: s, request: r, device: d)) } }
+    }
+
+    func beforeVelocity(_ trade: VelocityTrade, _ m: AppModel) async {
+        guard let s = scope, sink.live, let target = sink.target, trade.scope == s else { return }
+        var ids = trade.review.cancels
+        if trade.review.kind == .close, trade.review.liquidation == nil, let i = trade.review.marketIndex {
+            ids += (m.perps.account?.user?.orders ?? []).filter { $0.market == i && $0.reduceOnly }.map(\.id)
+        }
+        guard !ids.isEmpty else { return }
+        let now = Date()
+        for i in ids { cancelled[i] = now }
+        guard let body = velocityBody(m, s, target) else { return }
+        registered["velocity"] = body
+        registeredAt["velocity"] = now
+        let sink = sink
+        await Self.bounded { await sink.registerLive(body) }
     }
 }
 

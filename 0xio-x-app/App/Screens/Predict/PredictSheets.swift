@@ -280,10 +280,10 @@ struct SlideSlot: View {
             if ready {
                 SlideToConfirm(label: label) { action() }.transition(.opacity)
             } else {
-                Text(label).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                Text(label).font(.x(.body)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44).well(22)
             }
         }
-        .frame(height: 64)
+        .frame(height: 44)
     }
 }
 

@@ -111,10 +111,10 @@ struct JupiterReviewSheet: View {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: verb) { confirm() }.transition(.opacity)
                 } else {
-                    Text(verb).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(verb).font(.x(.body)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44).well(22)
                 }
             }
-            .frame(height: 64)
+            .frame(height: 44)
             .padding(.bottom, 16)
         }
         .padding(.horizontal, 16)

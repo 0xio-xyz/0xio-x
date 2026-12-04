@@ -34,6 +34,7 @@ final class LendStore {
     private(set) var reservePrices: [String: Double] = [:]
     private(set) var loaded = false
     private(set) var failed = false
+    private(set) var stale = false
     var job: LendJob?
 
     init(source: (any KaminoChainSource)?, auth: any AuthService) {
@@ -87,6 +88,7 @@ final class LendStore {
         job = nil
         loaded = false
         failed = false
+        stale = false
         await refresh()
     }
 
@@ -107,8 +109,9 @@ final class LendStore {
             guard scope == s else { return }
             snapshot = snap
             failed = false
+            stale = false
         } catch {
-            if scope == s { failed = snapshot == nil }
+            if scope == s { failed = snapshot == nil; stale = true }
         }
         if scope == s { loaded = true }
     }

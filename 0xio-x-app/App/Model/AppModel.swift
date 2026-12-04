@@ -96,6 +96,8 @@ final class AppModel {
     var inviteMe: InviteMe?
     var gateSession: AuthSession?
     let alerts = AlertCenter()
+    let lock = AppLock()
+    @ObservationIgnored let moneyIn = MoneyInWatch()
     let logos = LogoStore()
     let market: MarketBoard
     let live: LiveActivities
@@ -103,6 +105,7 @@ final class AppModel {
     let islands: SignalIslands
     let liveCenter: LiveCenter
     var homeDetail: HomeTile?
+    var portfolioHistory = PortfolioHistory()
     var homeEditing = false
     var homeSettings: HomeTile?
 
@@ -143,6 +146,8 @@ final class AppModel {
         market = MarketBoard(source: (provider as? LiveMarketProvider).map { LiveMarketData(base: base, client: $0.client) } ?? base)
         signals.onPoll = { [weak self] s, e in self?.signalsPolled(s, e) }
         signals.onSettings = { [weak self] _, _ in self?.syncIslands([]) }
+        perps.jupiter.beforeSend = { [weak self] t in guard let self else { return }; await self.liveCenter.beforeJupiter(t, self) }
+        perps.beforeSend = { [weak self] t in guard let self else { return }; await self.liveCenter.beforeVelocity(t, self) }
     }
 
     func signalsPolled(_ s: Scope, _ events: [AlertEvent]) {
@@ -253,6 +258,7 @@ final class AppModel {
                 if phase == .launch { phase = .auth }
             } else {
                 await signedIn(u)
+                lock.launched()
             }
         } else {
             signals.stop()
@@ -388,6 +394,7 @@ final class AppModel {
                     #endif
                 }
                 self.liveCenter.tick(self)
+                self.recordPortfolio()
                 try? await Task.sleep(for: .milliseconds(delay))
             }
         }
@@ -445,6 +452,7 @@ final class AppModel {
         scope = s
         alerts.load(s)
         liveCenter.load(s)
+        loadPortfolioHistory(s)
         market.start(s)
         signals.start(s, network: c.network.id)
         homeEditing = false
@@ -493,6 +501,7 @@ final class AppModel {
 
     func logout() async {
         sheet = nil
+        lock.signedOut()
         mockAlertsTask?.cancel()
         live.signOut()
         islands.endAll()
@@ -503,6 +512,7 @@ final class AppModel {
         await auth.logout()
         user = nil
         scope = nil
+        portfolioHistory = PortfolioHistory()
         portfolio = .empty
         practicePortfolio = .empty
         lendMarkets = []
@@ -609,7 +619,7 @@ final class AppModel {
         case .liquidationNear(let s, _, _, _, _), .filled(let s, _, _, _), .notFilled(let s, _), .price(let s, _, _, _), .funding(let s, _, _):
             if pushes.last != .perp(s) { openPerp(s) }
         case .healthDropping, .lendWarn, .lendCritical, .lendRate: pushes = []; tab = .lend; if let k = lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
-        case .keeperFilled(let s, _, _, _), .keeperFailed(let s, _, _, _, _), .trigger(let s, _, _, _, _): if pushes.last != .perp(s) { openPerp(s) }
+        case .keeperFilled(let s, _, _, _, _), .keeperFailed(let s, _, _, _, _), .trigger(let s, _, _, _, _): if pushes.last != .perp(s) { openPerp(s) }
         case .predictWon(let m, _, _, _), .predictLost(let m, _, _, _, _), .predictSettled(let m, _, _), .predictStuck(let m, _, _, _): pushes = []; tab = .predict; openPredictMarket(m)
         case .arrived: pushes = []; tab = .profile
         case .flowSpike: pushes = []; tab = .home; homeDetail = .flow
@@ -647,7 +657,7 @@ final class AppModel {
             tab = .predict
             let parts = url.pathComponents.filter { $0 != "/" }
             if parts.first == "claim", let id = parts.dropFirst().first { openPredictMarket(id); if predict.listed(id) != nil { sheet = .predictClaim(id) } }
-            else if let id = parts.first { openPredictMarket(id) }
+            else if let id = parts.first { if predict.listed(id) == nil, predict.world.listed(id) != nil { openWorldMarket(id) } else { openPredictMarket(id) } }
             return
         }
         guard url.host == "position" else { return }

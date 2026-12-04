@@ -44,14 +44,14 @@ struct SlideToConfirm: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width - 68
+            let w = geo.size.width - 44
             ZStack(alignment: .leading) {
                 Capsule().fill(X.card)
-                Capsule().fill(X.accent.opacity(0.18)).frame(width: Geo.length(x + 64))
-                Text(label).font(.x(.title)).foregroundStyle(X.ink).frame(maxWidth: .infinity).padding(.leading, 40).lineLimit(1).minimumScaleFactor(0.7)
+                Capsule().fill(X.accent.opacity(0.18)).frame(width: Geo.length(x + 44))
+                Text(label).font(.x(.body)).foregroundStyle(X.ink).frame(maxWidth: .infinity).padding(.leading, 32).lineLimit(1).minimumScaleFactor(0.7)
                 Circle().fill(X.ink)
-                    .frame(width: 56, height: 56)
-                    .overlay(Image(systemName: "arrow.right").font(.system(size: 19, weight: .bold)).foregroundStyle(X.paper))
+                    .frame(width: 36, height: 36)
+                    .overlay(Image(systemName: "arrow.right").font(.x(.body, .bold)).foregroundStyle(X.paper))
                     .offset(x: 4 + x)
                     .gesture(
                         DragGesture(minimumDistance: 0)
@@ -72,7 +72,7 @@ struct SlideToConfirm: View {
                     )
             }
         }
-        .frame(height: 64)
+        .frame(height: 44)
         .sensoryFeedback(.impact(weight: .medium), trigger: fired)
         .accessibilityElement()
         .accessibilityLabel(label)

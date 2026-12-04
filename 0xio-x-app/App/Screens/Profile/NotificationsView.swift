@@ -39,6 +39,10 @@ struct NotificationsView: View {
                     }
                 }
                 .padding(.bottom, 22)
+                if s.isOn(.price) {
+                    label("Price alerts")
+                    PriceLevels().padding(.bottom, 22)
+                }
                 label("Lock screen")
                 VStack(spacing: 8) {
                     Button { withAnimation(X.fade) { model.alerts.update { $0.showAmounts.toggle() } } } label: {

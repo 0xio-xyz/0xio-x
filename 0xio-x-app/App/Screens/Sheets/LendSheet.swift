@@ -167,10 +167,10 @@ struct LendSheet: View {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: "Slide to " + side.rawValue) { confirm() }.transition(.opacity)
                 } else {
-                    Text("Slide to " + side.rawValue).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text("Slide to " + side.rawValue).font(.x(.body)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44).well(22)
                 }
             }
-            .frame(height: 64)
+            .frame(height: 44)
             .padding(.bottom, 24)
         }
         .padding(.horizontal, 16)

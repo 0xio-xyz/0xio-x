@@ -35,8 +35,6 @@ enum SignalDemo {
     @MainActor static func startLive(_ kind: String, level: String) async {
         switch kind {
         case "live-odds", "live-position": break
-        case "live-flow":
-            _ = Islands.request(FlowActivity(network: "solana"), flow, channel: nil)
         case "live-crowding":
             _ = Islands.request(CrowdingActivity(asset: "SOL"), crowd, channel: nil)
         default: return
@@ -47,7 +45,6 @@ enum SignalDemo {
         switch kind {
         case "live-odds": if let s = odds(follow(level)) { _ = await Islands.update(OddsActivity.self, where: { _ in true }, s, alert: alert) }
         case "live-position": break
-        case "live-flow": _ = await Islands.update(FlowActivity.self, where: { _ in true }, flow, alert: alert)
         default: _ = await Islands.update(CrowdingActivity.self, where: { _ in true }, crowd, alert: alert)
         }
     }

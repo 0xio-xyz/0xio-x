@@ -28,6 +28,7 @@ struct RootView: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-XLivePreview"), model.phase == .main { LivePreview() }
             #endif
+            if model.lock.locked, model.phase == .main { LockView().transition(.opacity).zIndex(5) }
             if launching {
                 LaunchView(ready: { model.phase != .launch }, reveal: {
                     withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.84)) { contentScale = 1 }
@@ -38,6 +39,24 @@ struct RootView: View {
             }
         }
         .animation(X.fade, value: model.phase)
+        .animation(X.fade, value: model.lock.locked)
         .preferredColorScheme(.light)
+    }
+}
+
+struct LockView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            AvatarMark(size: 72)
+            Spacer()
+            PrimaryButton(title: "Unlock") { Task { await model.lock.unlock() } }
+                .padding(.horizontal, 20).padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(X.paper.ignoresSafeArea())
+        .task { await model.lock.unlock() }
     }
 }

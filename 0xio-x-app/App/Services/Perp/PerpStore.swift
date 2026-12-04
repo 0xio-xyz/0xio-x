@@ -50,6 +50,7 @@ final class PerpStore {
     private(set) var history: [PerpFill] = []
     private(set) var funding: Double = 0
     var job: PerpJob?
+    @ObservationIgnored var beforeSend: ((VelocityTrade) async -> Void)?
     var postOnly = false
     var reduceOnly = false
     private(set) var books: [String: VelocityL2] = [:]
@@ -242,6 +243,7 @@ final class PerpStore {
             job?.state = .failed(.rejected)
             return
         }
+        await beforeSend?(again)
         let started = Date()
         let tx: [UInt8]
         do {

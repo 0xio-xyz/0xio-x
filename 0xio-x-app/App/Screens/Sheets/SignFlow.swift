@@ -82,7 +82,7 @@ struct SignFlow: View {
                 let blocked = r?.block
                 Text(blocked ?? error ?? " ").font(.x(.body)).foregroundStyle(X.down).frame(height: 24).opacity(blocked == nil && error == nil ? 0 : 1).lineLimit(2).minimumScaleFactor(0.8)
                 if blocked != nil {
-                    Text(r?.verb ?? "").font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(r?.verb ?? "").font(.x(.body)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44).well(22)
                         .accessibilityAddTraits(.isButton).accessibilityValue("Not available")
                 } else {
                     SlideToConfirm(label: r?.verb ?? "") { confirm(r) }

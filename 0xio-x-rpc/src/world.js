@@ -1,4 +1,5 @@
 import { feeAccountReady, key32, sendProblem, signatureOf } from './worldtrade.js';
+import { pipe } from './worldsocket.js';
 
 const BASE = 'https://api.world.xyz';
 const ORDER_BASE = 'https://quote-api.world.xyz';
@@ -8,10 +9,14 @@ const FEE_MISSING_MS = 60 * 1000;
 const MAX_SEND_BODY = 4096;
 const ORDER_KEYS = ['userPublicKey', 'inputMint', 'outputMint', 'amount', 'slippageBps'];
 const TIMEOUT_MS = 8000;
+const WS_PATH = '/api/v1/ws';
+const WS_COST = 5;
 const ENTRIES = 800;
 const SERIES_TTL_MS = 10 * 60 * 1000;
 const SERIES_RETRY_MS = 30 * 1000;
-const TTL = { list: 20_000, market: 20_000, book: 2_000, history: 60_000, wallet: 10_000, taxonomy: 10 * 60_000 };
+const TTL = { list: 20_000, market: 20_000, book: 2_000, pulse: 10_000, history: 60_000, wallet: 10_000, taxonomy: 10 * 60_000 };
+const PULSE_S = 300;
+const PULSE_LIMIT = 250;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const TICKER = /^[A-Z0-9][A-Z0-9._-]{0,79}$/;
 const SLUG = /^[a-z0-9-]{1,40}$/;
@@ -52,6 +57,8 @@ export const ROUTES = [
     query: { startTs: ts, endTs: ts, resolution: (v) => int(v, 60, 86_400) }, required: ['startTs', 'endTs'] },
   { path: /^\/market\/([A-Z0-9._-]{1,80})\/candlesticks$/, up: (m) => `/api/v1/market/${m[1]}/candlesticks`, ttl: 'history', cost: 1, kind: 'ticker', key: (m) => m[1],
     query: { startTs: ts, endTs: ts, periodInterval: oneOf(['1', '60', '1440']) }, required: ['startTs', 'endTs'] },
+  { path: /^\/market\/([A-Z0-9._-]{1,80})\/trades5m$/, up: (m) => `/api/v1/trades/by-market/${m[1]}`, ttl: 'pulse', cost: 1, kind: 'pulse', key: (m) => m[1],
+    fixed: { limit: String(PULSE_LIMIT), sortBy: 'blockTimestamp', sortOrder: 'desc' } },
   { path: /^\/positions$/, up: () => '/api/v1/positions', ttl: 'wallet', cost: 2, kind: 'positions', query: { wallet }, required: ['wallet'] },
   { path: /^\/activity$/, up: () => '/api/v1/activity', ttl: 'wallet', cost: 2, kind: 'activity', query: { wallet, limit: (v) => int(v, 1, 50), cursor: (v) => (/^[A-Za-z0-9_=-]{1,200}$/.test(v ?? '') ? v : null) }, required: ['wallet'] },
   { path: /^\/categories$/, up: () => '/api/v1/categories', ttl: 'taxonomy', cost: 1, kind: 'categories', query: { status } },
@@ -72,6 +79,7 @@ export function worldSettings(env) {
   return {
     key: v('WORLD_API_KEY'),
     base: url('WORLD_API_URL', BASE),
+    wsBase: url('WORLD_WS_URL', BASE),
     orderBase: url('WORLD_ORDER_URL', ORDER_BASE),
     lander: url('WORLD_LANDER_URL', LANDER),
     trade: key32(router) && key32(lander) ? { router, lander } : null,
@@ -86,7 +94,15 @@ export function worldSettings(env) {
 
 export const worldBlocked = (settings, country) => !country || settings.countries.has(String(country).toUpperCase());
 
-export function createWorld({ env, fetchImpl, now, limiter, sendLimiter, account, json }) {
+const defaultSockets = {
+  pair: () => {
+    const p = new WebSocketPair();
+    return [p[0], p[1]];
+  },
+  upgrade: (client) => new Response(null, { status: 101, webSocket: client }),
+};
+
+export function createWorld({ env, fetchImpl, now, limiter, sendLimiter, account, json, sockets = defaultSockets }) {
   const s = worldSettings(env);
   const cache = new Map();
   let feeState = { ready: false, until: 0 };
@@ -157,6 +173,12 @@ export function createWorld({ env, fetchImpl, now, limiter, sendLimiter, account
       case 'event': return cleanEvent(ok, data, false);
       case 'market': return allowed(ok, data.eventTicker) && !wordy(data.title, data.subtitle) ? data : null;
       case 'ticker': return data;
+      case 'pulse': {
+        const rows = Array.isArray(data.trades) ? data.trades : [];
+        const since = Math.floor(now() / 1000) - PULSE_S;
+        const recent = rows.filter((t) => t?.kind === 'swap' && Number.isInteger(t?.blockTimestamp) && t.blockTimestamp >= since);
+        return { count: recent.length, capped: rows.length >= PULSE_LIMIT && recent.length === rows.length, as_of: Math.floor(now() / 1000) };
+      }
       case 'positions': return { ...data, positions: (Array.isArray(data.positions) ? data.positions : []).filter((p) => allowed(ok, p?.eventTicker) && !wordy(p?.marketTitle)) };
       case 'activity': {
         const rows = Object.entries(data).find(([, v]) => Array.isArray(v));
@@ -326,7 +348,32 @@ export function createWorld({ env, fetchImpl, now, limiter, sendLimiter, account
     return post ? send(request, ip) : order(request);
   }
 
+  async function socket(request, country) {
+    if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, { allow: 'GET' });
+    if ((request.headers.get('upgrade') ?? '').toLowerCase() !== 'websocket') return json({ error: 'upgrade required' }, 426);
+    const gate = await limiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown', WS_COST);
+    if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
+    if (worldBlocked(s, country)) return json({ error: 'region' }, 451);
+    if (!s.key) return json({ error: 'unavailable' }, 503);
+    const ok = await allowedSeries();
+    if (!ok) return json({ error: 'unavailable' }, 503);
+    let upstream;
+    try {
+      const res = await fetchImpl(s.wsBase + WS_PATH, { headers: { upgrade: 'websocket', 'x-api-key': s.key } });
+      upstream = res?.webSocket;
+    } catch (e) {
+      console.warn(`world ws ${e?.name ?? 'error'}`);
+    }
+    if (!upstream) return json({ error: 'upstream' }, 502);
+    upstream.accept();
+    const [client, server] = sockets.pair();
+    server.accept();
+    pipe({ client: server, upstream, allowed: (series) => ok.has(series), now });
+    return sockets.upgrade(client);
+  }
+
   async function handle(request, sub, country) {
+    if (sub === '/ws') return socket(request, country);
     if (sub === '/order' || sub === '/send') return trade(request, sub, country);
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
     const img = sub.match(IMAGE);

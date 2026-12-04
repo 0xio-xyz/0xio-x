@@ -51,9 +51,9 @@ struct PredictCompactTrailing: View {
     var body: some View {
         switch s.phase {
         case .won: Pill(text: Format.usd(s.claim), fill: T.green, ink: L.paper)
-        case .lost: Text((s.winner ?? .no).label + " won").font(.system(size: 14, weight: .bold)).foregroundStyle(T.label).lineLimit(1).fixedSize()
-        case .waiting: Text("Waiting").font(.system(size: 14, weight: .bold)).foregroundStyle(T.label).lineLimit(1).fixedSize()
-        case .open: Countdown(end: s.endTS, short: true).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
+        case .lost: Text((s.winner ?? .no).label + " won").font(.ts(14, strong: true)).foregroundStyle(T.label).lineLimit(1).fixedSize()
+        case .waiting: Text("Waiting").font(.ts(14, strong: true)).foregroundStyle(T.label).lineLimit(1).fixedSize()
+        case .open: Countdown(end: s.endTS, short: true).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
         }
     }
 }
@@ -62,7 +62,7 @@ struct Stamp: View {
     let text: String
     var green = true
     var body: some View {
-        Text(text).font(.system(size: 13, weight: .heavy)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
+        Text(text).font(.ts(13, strong: true)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
             .padding(.horizontal, 10).frame(height: 28).background(green ? T.green : Color.black.opacity(0.55), in: Capsule())
     }
 }
@@ -74,10 +74,10 @@ struct PredictExpanded: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 CoverArt(seed: market, width: 22, height: 22, radius: 6)
-                Text(s.short).font(.system(size: 15, weight: .bold)).foregroundStyle(L.paper).lineLimit(1)
+                Text(s.short).font(.ts(15, strong: true)).foregroundStyle(L.paper).lineLimit(1)
                 Spacer(minLength: 8)
                 if s.phase == .open {
-                    Text(Format.group(s.chance * 100, digits: 0) + "% YES").font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundStyle(T.value).fixedSize()
+                    Text(Format.group(s.chance * 100, digits: 0) + "% YES").font(.ts(14, strong: true)).monospacedDigit().foregroundStyle(T.value).fixedSize()
                 }
             }
             .frame(height: 30)
@@ -87,7 +87,7 @@ struct PredictExpanded: View {
                     switch s.phase {
                     case .open:
                         Spacer()
-                        Countdown(end: s.endTS).font(.system(size: 22, weight: .heavy)).foregroundStyle(L.paper)
+                        Countdown(end: s.endTS).font(.ts(22, strong: true)).foregroundStyle(L.paper)
                     case .waiting:
                         Stamp(text: "Waiting for the creator", green: false)
                         Spacer()
@@ -96,7 +96,7 @@ struct PredictExpanded: View {
                         Spacer(minLength: 8)
                         if s.phase == .won {
                             Link(destination: PredictLink.url(market, s)) {
-                                Text("Claim " + Format.usd(s.claim)).font(.system(size: 13, weight: .heavy)).foregroundStyle(L.ink).lineLimit(1).fixedSize()
+                                Text("Claim " + Format.usd(s.claim)).font(.ts(13, strong: true)).foregroundStyle(L.ink).lineLimit(1).fixedSize()
                                     .padding(.horizontal, 12).frame(height: 28).background(L.paper, in: Capsule())
                             }
                         }
@@ -139,15 +139,15 @@ struct PredictLock: View {
                 FlexCoverLive(seed: market)
                 Shade()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(done ? s.name : s.short).font(done ? .system(size: 22, weight: .bold, design: .serif) : .system(size: 15, weight: .bold)).lineLimit(2)
+                    Text(done ? s.name : s.short).font(done ? .system(size: TS3.of(22), weight: .bold, design: .serif) : .ts(15, strong: true)).lineLimit(2)
                     Spacer(minLength: 4)
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
                         switch s.phase {
                         case .open:
-                            Text(Format.group(s.sideChance * 100, digits: 0) + "%").font(.system(size: 40, weight: .heavy)).monospacedDigit().tracking(-1.2).frame(height: 40)
-                            Text(s.side.label).font(.system(size: 15, weight: .heavy)).foregroundStyle(T.up)
+                            Text(Format.group(s.sideChance * 100, digits: 0) + "%").font(.ts(40, strong: true)).monospacedDigit().tracking(-1.2).frame(height: 40)
+                            Text(s.side.label).font(.ts(15, strong: true)).foregroundStyle(T.up)
                             Spacer(minLength: 6)
-                            Countdown(end: s.endTS).font(.system(size: 24, weight: .heavy)).lineLimit(1).fixedSize()
+                            Countdown(end: s.endTS).font(.ts(24, strong: true)).lineLimit(1).fixedSize()
                         case .waiting:
                             Stamp(text: "Waiting for the creator", green: false)
                             Spacer()
@@ -156,7 +156,7 @@ struct PredictLock: View {
                             Spacer(minLength: 6)
                             if s.phase == .won {
                                 Link(destination: PredictLink.url(market, s)) {
-                                    Text(s.amounts ? "Claim " + Format.usd(s.claim) : "Claim").font(.system(size: 14, weight: .heavy)).foregroundStyle(L.ink).lineLimit(1).fixedSize()
+                                    Text(s.amounts ? "Claim " + Format.usd(s.claim) : "Claim").font(.ts(14, strong: true)).foregroundStyle(L.ink).lineLimit(1).fixedSize()
                                         .padding(.horizontal, 14).frame(height: 32).background(L.paper, in: Capsule())
                                 }
                             }
@@ -190,22 +190,22 @@ struct PredictSmall: View {
                 FlexCoverLive(seed: r.id)
                 Shade()
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(r.short).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                    Countdown(end: r.endTS, short: true).font(.system(size: 12, weight: .bold)).lineLimit(1)
+                    Text(r.short).font(.ts(13, strong: true)).lineLimit(1)
+                    Countdown(end: r.endTS, short: true).font(.ts(12, strong: true)).lineLimit(1)
                         .padding(.horizontal, 8).frame(height: 22).background(Color.black.opacity(0.55), in: Capsule())
                     Spacer(minLength: 0)
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(Format.group(r.sideChance * 100, digits: 0) + "%").font(.system(size: 32, weight: .heavy)).monospacedDigit().tracking(-1)
-                        Text(r.side.label).font(.system(size: 13, weight: .heavy)).foregroundStyle(T.up)
+                        Text(Format.group(r.sideChance * 100, digits: 0) + "%").font(.ts(32, strong: true)).monospacedDigit().tracking(-1)
+                        Text(r.side.label).font(.ts(13, strong: true)).foregroundStyle(T.up)
                     }
                 }
                 .foregroundStyle(L.paper)
                 .padding(12)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) { LiveTile(size: 20, radius: 5); Text("Predict").font(.system(size: 13, weight: .bold)) }
+                    HStack(spacing: 6) { LiveTile(size: 20, radius: 5); Text("Predict").font(.ts(13, strong: true)) }
                     Spacer()
-                    Text("No market ending").font(.system(size: 13, weight: .bold)).foregroundStyle(T.label)
+                    Text("No market ending").font(.ts(13, strong: true)).foregroundStyle(T.label)
                 }
                 .foregroundStyle(L.paper).padding(14)
             }
@@ -221,12 +221,12 @@ struct PredictMedium: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ZStack(alignment: .topLeading) {
                         FlexCoverLive(seed: r.id, radius: 12)
-                        Text(chip(r)).font(.system(size: 11, weight: .heavy)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
+                        Text(chip(r)).font(.ts(11, strong: true)).foregroundStyle(L.paper).lineLimit(1).fixedSize()
                             .padding(.horizontal, 7).frame(height: 20).background(Color.black.opacity(0.6), in: Capsule()).padding(6)
                     }
                     .frame(height: 70)
-                    Text(r.short).font(.system(size: 12, weight: .bold)).lineLimit(1)
-                    Text(Format.usd(r.phase == .won ? r.claim : r.value)).font(.system(size: 13, weight: .heavy)).monospacedDigit().lineLimit(1)
+                    Text(r.short).font(.ts(12, strong: true)).lineLimit(1)
+                    Text(Format.usd(r.phase == .won ? r.claim : r.value)).font(.ts(13, strong: true)).monospacedDigit().lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -249,9 +249,9 @@ struct PredictRect: View {
     let row: PredictRow?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(row.map { Format.group($0.sideChance * 100, digits: 0) + "% " + $0.side.label } ?? "Predict").font(.system(size: 15, weight: .heavy)).monospacedDigit().lineLimit(1)
-            Text(row?.short ?? "No market ending").font(.system(size: 13, weight: .semibold)).lineLimit(1).opacity(0.9)
-            if let r = row { Countdown(end: r.endTS, short: true).font(.system(size: 13, weight: .semibold)).lineLimit(1).opacity(0.9) }
+            Text(row.map { Format.group($0.sideChance * 100, digits: 0) + "% " + $0.side.label } ?? "Predict").font(.ts(15, strong: true)).monospacedDigit().lineLimit(1)
+            Text(row?.short ?? "No market ending").font(.ts(13, strong: true)).lineLimit(1).opacity(0.9)
+            if let r = row { Countdown(end: r.endTS, short: true).font(.ts(13, strong: true)).lineLimit(1).opacity(0.9) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -261,8 +261,8 @@ struct PredictCircle: View {
     let row: PredictRow?
     var body: some View {
         VStack(spacing: 0) {
-            Text("ends").font(.system(size: 11, weight: .bold)).opacity(0.85)
-            if let r = row { Countdown(end: r.endTS, short: true).font(.system(size: 13, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.5) } else { Text("0").font(.system(size: 13, weight: .heavy)) }
+            Text("ends").font(.ts(11, strong: true)).opacity(0.85)
+            if let r = row { Countdown(end: r.endTS, short: true).font(.ts(13, strong: true)).lineLimit(1).minimumScaleFactor(0.5) } else { Text("0").font(.ts(13, strong: true)) }
         }
         .padding(.horizontal, 6)
     }

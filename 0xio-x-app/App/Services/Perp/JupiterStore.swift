@@ -25,8 +25,9 @@ final class JupiterStore {
     let source: (any JupiterSource)?
     let auth: any AuthService
     private(set) var scope: Scope?
-    private(set) var book: JupiterBook?
-    private(set) var account: JupiterAccount?
+    private(set) var book: JupiterBook? { didSet { revision &+= 1 } }
+    private(set) var account: JupiterAccount? { didSet { revision &+= 1 } }
+    private(set) var revision = 0
     private(set) var requests: [(PublicKey, JupiterPositionRequest)] = []
     var job: JupiterJob?
 
@@ -93,10 +94,10 @@ final class JupiterStore {
         }
     }
 
-    func estimate(_ intent: JupiterIntent) -> Result<JupiterReview, Error> {
-        guard let s = scope, let chain, let b = book, let owner = PublicKey(base58: s.address) else { return .failure(PerpPrepareError.unavailable) }
-        let a = account ?? JupiterAccount(owner: owner, positions: [], wallet: 0, hasWallet: false, sol: 0)
-        return Result { try JupiterTrade.build(scope: s, network: chain, book: b, account: a, intent: intent, counter: 0, now: now, blockhash: JupiterProgram.pool).review }
+    func estimator(_ intent: JupiterIntent) -> @Sendable () -> Result<JupiterReview, Error> {
+        guard let s = scope, let chain, let b = book, let owner = PublicKey(base58: s.address) else { return { .failure(PerpPrepareError.unavailable) } }
+        let a = account ?? JupiterAccount(owner: owner, positions: [], wallet: 0, hasWallet: false, sol: 0), t = now
+        return { Result { try JupiterTrade.build(scope: s, network: chain, book: b, account: a, intent: intent, counter: 0, now: t, blockhash: JupiterProgram.pool).review } }
     }
 
     func prepare(_ intent: JupiterIntent, counter: UInt64, blocked: () async throws -> Bool) async throws -> PreparedJupiter {

@@ -45,6 +45,8 @@ struct PerpView: View {
     @State private var keypad: KeypadTarget?
     @State private var liveSheet: PerpIntentSheet?
     @State private var jupiterSheet: JupiterIntentSheet?
+    @State private var quote: Quote?
+    @State private var marketPick = false
     #if DEBUG
     @State private var debugTool: AnyView?
     #endif
@@ -64,14 +66,35 @@ struct PerpView: View {
     var action: MoneyAction { .perp(symbol: symbol, side: side, notional: notional, leverage: leverage, type: orderType, limit: orderType == .limit ? entryPrice : nil) }
     var maxLeverage: Double { jupiter != nil ? model.perps.jupiter.maxLeverage(symbol) : velocity.map(VMath.maxLeverage) ?? asset?.maxLeverage ?? 10 }
 
-    var estimate: Result<VelocityReview, Error>? {
-        guard velocity != nil, notional > 0, let i = model.perps.intent(for: action) else { return nil }
-        return model.perps.estimate(i)
+    struct QuoteKey: Equatable {
+        let velocity: VelocityIntent?
+        let jupiter: JupiterIntent?
+        let revision: [Int]
     }
 
-    var jupiterEstimate: Result<JupiterReview, Error>? {
-        guard jupiter != nil, notional > 0, let i = model.perps.jupiter.intent(for: action) else { return nil }
-        return model.perps.jupiter.estimate(i)
+    struct Quote {
+        let key: QuoteKey
+        let velocity: Result<VelocityReview, Error>?
+        let jupiter: Result<JupiterReview, Error>?
+    }
+
+    var quoteKey: QuoteKey {
+        QuoteKey(velocity: velocity != nil && notional > 0 ? model.perps.intent(for: action) : nil,
+                 jupiter: jupiter != nil && notional > 0 ? model.perps.jupiter.intent(for: action) : nil,
+                 revision: [model.perps.revision, model.perps.jupiter.revision])
+    }
+
+    var estimate: Result<VelocityReview, Error>? { quote?.velocity }
+    var jupiterEstimate: Result<JupiterReview, Error>? { quote?.jupiter }
+
+    func requote(_ key: QuoteKey) async {
+        guard key.velocity != nil || key.jupiter != nil else { quote = nil; return }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let v = key.velocity.map(model.perps.estimator), j = key.jupiter.map(model.perps.jupiter.estimator)
+        let r = await Task.detached(priority: .userInitiated) { (v?(), j?()) }.value
+        guard !Task.isCancelled else { return }
+        quote = Quote(key: key, velocity: r.0, jupiter: r.1)
     }
 
     var body: some View {
@@ -84,7 +107,7 @@ struct PerpView: View {
                     header
                     marketRow(narrow: narrow)
                     statsRow
-                    PerpChartP1(symbol: symbol, timeframe: timeframe, width: w, levels: levels).padding(.top, 8)
+                    PerpChartP1(symbol: symbol, timeframe: timeframe, width: w, levels: levels).equatable().padding(.top, 8)
                     HStack(alignment: .top, spacing: 8) {
                         entry.frame(width: 200)
                         VStack(spacing: 0) {
@@ -127,6 +150,15 @@ struct PerpView: View {
                 .presentationDetents([.large]).presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
                 .environment(model)
         }
+        .sheet(isPresented: $marketPick) {
+            PerpMarketPick(selected: symbol) { a in
+                symbol = a.symbol; sizeText = ""; limitText = ""
+                leverage = min(leverage, model.perps.market(a.symbol).map(VMath.maxLeverage) ?? a.maxLeverage)
+            }
+            .presentationDetents([.height(PerpMarketPick.height(model.catalog?.assets.count ?? 0))])
+            .presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
+            .environment(model)
+        }
         .sheet(item: $keypad) { t in
             PerpKeypadSheet(title: t == .size ? "Size" : "Limit price", text: t == .size ? $sizeText : $limitText, prefix: "$", decimals: t == .size ? 2 : digits)
                 .presentationDetents([.height(470)])
@@ -143,6 +175,7 @@ struct PerpView: View {
             if let i = args.firstIndex(of: "-XSize"), i + 1 < args.count { sizeText = args[i + 1] }
             if let i = args.firstIndex(of: "-XLimit"), i + 1 < args.count { type = .limit; limitText = args[i + 1] }
             if let i = args.firstIndex(of: "-XPanel"), i + 1 < args.count { panel = args[i + 1] }
+            if args.contains("-XMarketPick") { Task { try? await Task.sleep(for: .seconds(12)); marketPick = true } }
             if args.contains("-XPerpReview") {
                 Task {
                     for _ in 0..<60 {
@@ -170,6 +203,7 @@ struct PerpView: View {
             }
             #endif
         }
+        .task(id: quoteKey) { await requote(quoteKey) }
         .onChange(of: live) { _, on in
             if on { leverage = min(leverage, maxLeverage) }
         }
@@ -208,11 +242,7 @@ struct PerpView: View {
     var header: some View {
         HStack(spacing: 6) {
             BackButton { model.pop() }.padding(.leading, -12)
-            Menu {
-                ForEach(model.catalog?.assets ?? []) { a in
-                    Button(a.symbol + "-PERP") { symbol = a.symbol; sizeText = ""; limitText = ""; leverage = min(leverage, model.perps.market(a.symbol).map(VMath.maxLeverage) ?? a.maxLeverage) }
-                }
-            } label: {
+            Button { marketPick = true } label: {
                 HStack(spacing: 8) {
                     CoinIcon(symbol: symbol, size: 24)
                     Text(symbol + "-PERP").font(.x(16, .semibold)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
@@ -223,6 +253,9 @@ struct PerpView: View {
                 .frame(height: 40)
                 .background(RaisedShape(radius: 20, small: true))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(symbol + "-PERP")
+            .accessibilityHint("Choose market")
             if model.practice && !live { PracticeMark(size: 24).frame(height: 40) }
             Spacer(minLength: 4)
             PSeg(items: [("perp", "Perp"), ("spot", "Spot")], selection: $mode, width: 52)
@@ -285,6 +318,7 @@ struct PerpView: View {
             if case .failure(let e) = jest, e as? JupiterBuildError == .notEnoughUSDC { return true }
             return false
         }()
+        let stale = live && notional > 0 && self.quote?.key != quoteKey
         let ready = check == .ok && liveProblem == nil && !short
         let review = { () -> VelocityReview? in if case .success(let r) = est { r } else { nil } }()
         let jreview = { () -> JupiterReview? in if case .success(let r) = jest { r } else { nil } }()
@@ -376,6 +410,8 @@ struct PerpView: View {
                 if live { row(quote + " in wallet", Format.usd(jupiter != nil ? model.perps.jupiter.wallet : model.perps.wallet)) }
             }
             .padding(.horizontal, 2)
+            .opacity(stale ? 0.5 : 1)
+            .animation(X.fade, value: stale)
             Button { if short { model.openTransferIn() } else { model.sheet = .confirm(action) } } label: {
                 Text(short ? "Transfer in " + quote : ready ? (side == .long ? "Review long" : "Review short") : check == .empty ? "Enter a size" : liveProblem ?? CheckText.of(check))
                     .font(.x(16, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
@@ -384,7 +420,7 @@ struct PerpView: View {
                     .background { if !ready && !short { WellShape(radius: 24) } }
             }
             .buttonStyle(DepthPress(radius: 24, ink: true, small: false, flat: !ready && !short))
-            .disabled(!ready && !short)
+            .disabled((!ready && !short) || stale)
             .padding(.top, 4)
         }
         .animation(X.easeOut, value: orderType)
@@ -523,12 +559,14 @@ struct PerpView: View {
     }
 }
 
-struct PerpChartP1: View {
+struct PerpChartP1: View, Equatable {
     let symbol: String
     let timeframe: Timeframe
     let width: CGFloat
     let levels: [ChartLevel]
     @Environment(AppModel.self) private var model
+
+    static func == (a: Self, b: Self) -> Bool { a.symbol == b.symbol && a.timeframe == b.timeframe && a.width == b.width && a.levels == b.levels }
 
     var body: some View {
         let lw: CGFloat = width < 370 ? 58 : 64
@@ -929,28 +967,114 @@ struct PerpPositionCard: View {
     }
 }
 
+struct PerpMarketPick: View {
+    let selected: String
+    let pick: (Asset) -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    static let rowHeight: CGFloat = 56
+    static func height(_ n: Int) -> CGFloat { min(30 + 26 + 12 + CGFloat(n) * rowHeight + 20, UIScreen.main.bounds.height * 0.85) }
+
+    func live(_ s: String) -> Double? {
+        let p = model.perps
+        switch p.venue {
+        case .velocity: return p.market(s) != nil ? p.mark(s) : nil
+        case .jupiter: return p.jupiter.custody(s) != nil ? p.jupiter.price(s) : nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Markets").font(.x(22, .heavy)).lineLimit(1).frame(height: 26).padding(.top, 30)
+            let rows = (model.catalog?.assets ?? []).map { a in
+                let px = live(a.symbol).flatMap { $0 > 0 ? $0 : nil }
+                return (asset: a, price: px ?? model.prices[a.symbol], open: AppConfig.mockData || px != nil)
+            }
+            let ordered = rows.filter(\.open) + rows.filter { !$0.open }
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(ordered, id: \.asset.id) { r in row(r.asset, price: r.price, open: r.open) }
+                }
+                .animation(X.easeOut, value: ordered.map(\.asset.symbol))
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollClipDisabled()
+        }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background { Button("") { dismiss() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+    }
+
+    func row(_ a: Asset, price: Double, open: Bool) -> some View {
+        let on = a.symbol == selected
+        return Button { pick(a); dismiss() } label: {
+            let name = Text(a.symbol + "-PERP").font(.x(16, .bold)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1).truncationMode(.tail)
+            let tag = Text("Unavailable").font(.x(12, .semibold)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+                .padding(.horizontal, 8).frame(height: 22).background(on ? X.card : X.well, in: Capsule())
+            HStack(spacing: 12) {
+                CoinIcon(symbol: a.symbol, size: 28)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        name.fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+                        if !open { tag }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name.frame(maxWidth: .infinity, alignment: .leading)
+                        if !open { tag }
+                    }
+                }
+                Text(price > 0 ? Format.price(price) : "").font(.x(15, .semibold)).monospacedDigit().foregroundStyle(on ? X.paper : X.ink)
+                    .lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 14)
+            .frame(height: Self.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowStyle(ink: on))
+        .opacity(open || on ? 1 : 0.5)
+        .disabled(!open)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityValue(open ? Format.price(price) : "Unavailable")
+    }
+}
+
 struct PerpKeypadSheet: View {
     let title: String
     @Binding var text: String
     let prefix: String
     let decimals: Int
     @Environment(\.dismiss) private var dismiss
+    @State private var typed: String?
+
+    var shown: String { typed ?? text }
 
     var body: some View {
         VStack(spacing: 10) {
             Text(title).font(.x(17, .bold)).foregroundStyle(X.muted).padding(.top, 26)
-            Text(text.isEmpty ? prefix + "0" : Format.typedAmount(text, prefix: prefix))
+            Text(shown.isEmpty ? prefix + "0" : Format.typedAmount(shown, prefix: prefix))
                 .font(.x(54, .heavy)).tracking(-1.6).monospacedDigit()
-                .foregroundStyle(text.isEmpty ? X.dim : X.ink)
+                .foregroundStyle(shown.isEmpty ? X.dim : X.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
-                .animation(X.easeOut, value: text)
+                .animation(X.easeOut, value: shown)
                 .frame(height: 72)
                 .padding(.horizontal, 20)
-            Keypad(allowDot: decimals > 0, keyHeight: 52) { k in text = AmountInput.press(k, to: text, maxDecimals: decimals) }
+            Keypad(allowDot: decimals > 0, keyHeight: 52) { press($0) }
                 .padding(.horizontal, 16)
-            PrimaryButton(title: "Done") { dismiss() }.padding(.horizontal, 20)
+            PrimaryButton(title: "Done") { flush(); dismiss() }.padding(.horizontal, 20)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // The trade screen behind re-renders on every write, so keys land here first and reach it once typing pauses.
+        .task(id: typed) {
+            guard typed != nil else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { flush() }
+        }
+        .onDisappear { flush() }
     }
+
+    func press(_ k: String) { typed = AmountInput.press(k, to: shown, maxDecimals: decimals) }
+    func flush() { if let t = typed, t != text { text = t } }
 }

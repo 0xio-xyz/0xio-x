@@ -154,9 +154,11 @@ struct ProfileView: View {
                     ProfileRow(icon: .glyph(.addcash), title: "Cash", value: Format.usd(p.cash), sub: "USDC") { model.sheet = .cash }
                 }
                 ForEach(held, id: \.key) { k, q in
-                    let ch = model.feed?.change(k) ?? 0
+                    let listed = c.asset(k) != nil, ch = model.feed?.change(k) ?? 0
                     ProfileRow(icon: .ticker(k), title: k, value: Format.usd(q * px[k]), sub: Format.quantity(q, digits: q < 1 ? 3 : 2) + " " + k,
-                               subValue: Format.percent(ch), subColor: ch < 0 ? X.down : X.up) { model.choose(k) }
+                               subValue: listed ? Format.percent(ch) : nil, subColor: ch < 0 ? X.down : X.up) {
+                        if listed { model.choose(k) } else { model.tab = .lend; model.openLendMarket(k) }
+                    }
                 }
                 if AppConfig.privacyEnabled, priv > 0.005 {
                     let n = p.privateBalances.filter { $0.value > 1e-9 }.count

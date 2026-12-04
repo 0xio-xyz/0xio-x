@@ -30,7 +30,8 @@ final class LendStore {
     let auth: any AuthService
     private(set) var scope: Scope?
     private(set) var config: KaminoConfig?
-    private(set) var snapshot: KaminoSnapshot?
+    private(set) var snapshot: KaminoSnapshot? { didSet { reservePrices = ChainPortfolio.reservePrices(snapshot) } }
+    private(set) var reservePrices: [String: Double] = [:]
     private(set) var loaded = false
     private(set) var failed = false
     var job: LendJob?
@@ -210,6 +211,10 @@ extension AppModel {
         return ChainPortfolio.wallet(lend.snapshot, usdc: predict.usdc, sol: predict.sol, catalog: c, positions: perps.positions)
     }
 
-    var perpsValue: Double? { chainSession ? ChainPortfolio.perpValue(perps.entries, velocityCollateral: perps.collateral) : nil }
+    var perpsValue: Double? {
+        guard chainSession else { return nil }
+        let j = perps.jupiter
+        return ChainPortfolio.perpValue(perps.entries, velocityCollateral: perps.collateral, pending: ChainPortfolio.jupiterPending(j.requests.map(\.1), book: j.book, now: j.now))
+    }
     var lendNames: [PublicKey: String] { lend.byAddress.mapValues(\.name) }
 }

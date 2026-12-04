@@ -201,7 +201,12 @@ final class AppModel {
         #endif
     }
 
-    var prices: Prices { feed?.priceList ?? Prices([:]) }
+    var prices: Prices {
+        var p = feed?.priceList ?? Prices([:])
+        guard chainSession else { return p }
+        for (k, v) in lend.reservePrices where p.values[k] == nil { p.values[k] = v }
+        return p
+    }
     var stocksMood: StocksMood? { livePrices.flatMap { StocksMood.of($0.quotes, catalog: catalog) } }
     var tick: Int { feed?.tick ?? 0 }
 

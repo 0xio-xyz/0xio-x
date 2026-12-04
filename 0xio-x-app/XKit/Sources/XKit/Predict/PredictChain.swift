@@ -25,6 +25,14 @@ public struct PublicKey: Hashable, Sendable, CustomStringConvertible {
 
     public static func findProgramAddress(_ seeds: [[UInt8]], program: PublicKey) -> (PublicKey, UInt8)? {
         guard seeds.count < 16, seeds.allSatisfy({ $0.count <= 32 }) else { return nil }
+        let key = PDACache.Key(seeds: seeds, program: program)
+        if let hit = PDACache.shared.get(key) { return hit }
+        let found = deriveProgramAddress(seeds, program: program)
+        if let found { PDACache.shared.set(key, found) }
+        return found
+    }
+
+    static func deriveProgramAddress(_ seeds: [[UInt8]], program: PublicKey) -> (PublicKey, UInt8)? {
         for bump in stride(from: 255, through: 0, by: -1) {
             var h = SHA256()
             for s in seeds { h.update(data: s) }
@@ -39,6 +47,22 @@ public struct PublicKey: Hashable, Sendable, CustomStringConvertible {
 
     public static func associatedTokenAddress(owner: PublicKey, mint: PublicKey, tokenProgram: PublicKey = .token) -> PublicKey? {
         findProgramAddress([owner.bytes, tokenProgram.bytes, mint.bytes], program: .associatedToken)?.0
+    }
+}
+
+// Derivation is pure but slow (a field inversion per bump), and trade builds derive the same addresses on every rebuild.
+final class PDACache: @unchecked Sendable {
+    struct Key: Hashable { let seeds: [[UInt8]]; let program: PublicKey }
+    static let shared = PDACache()
+    private let lock = NSLock()
+    private var map: [Key: (PublicKey, UInt8)] = [:]
+
+    func get(_ k: Key) -> (PublicKey, UInt8)? { lock.withLock { map[k] } }
+    func set(_ k: Key, _ v: (PublicKey, UInt8)) {
+        lock.withLock {
+            if map.count >= 4096 { map.removeAll(keepingCapacity: true) }
+            map[k] = v
+        }
     }
 }
 

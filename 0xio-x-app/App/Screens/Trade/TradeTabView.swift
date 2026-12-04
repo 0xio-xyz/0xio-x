@@ -25,7 +25,7 @@ struct TradeTabView: View {
                     .well(22)
                     if searching || !q.isEmpty {
                         Button("Done") { query = ""; searching = false }.font(.x(16, .semibold)).foregroundStyle(X.accent)
-                    } else {
+                    } else if model.practice {
                         ModeSwitch()
                     }
                 }

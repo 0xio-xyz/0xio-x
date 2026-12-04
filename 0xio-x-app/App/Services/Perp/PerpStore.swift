@@ -42,9 +42,10 @@ final class PerpStore {
     let auth: any AuthService
     let jupiter: JupiterStore
     private(set) var scope: Scope?
-    private(set) var config: VelocityConfig?
-    private(set) var book: VelocityBook?
-    private(set) var account: VelocityAccount?
+    private(set) var config: VelocityConfig? { didSet { revision &+= 1 } }
+    private(set) var book: VelocityBook? { didSet { revision &+= 1 } }
+    private(set) var account: VelocityAccount? { didSet { revision &+= 1 } }
+    private(set) var revision = 0
     private(set) var loaded = false
     private(set) var history: [PerpFill] = []
     private(set) var funding: Double = 0
@@ -201,11 +202,11 @@ final class PerpStore {
         }
     }
 
-    func estimate(_ intent: VelocityIntent) -> Result<VelocityReview, Error> {
-        guard let s = scope, let chain, let c = config, let b = book, let owner = PublicKey(base58: s.address) else { return .failure(PerpPrepareError.unavailable) }
-        if c.blocked { return .failure(PerpPrepareError.blocked) }
+    func estimator(_ intent: VelocityIntent) -> @Sendable () -> Result<VelocityReview, Error> {
+        guard let s = scope, let chain, let c = config, let b = book, let owner = PublicKey(base58: s.address) else { return { .failure(PerpPrepareError.unavailable) } }
+        if c.blocked { return { .failure(PerpPrepareError.blocked) } }
         let a = account ?? VelocityAccount(owner: owner, user: nil, hasStats: false, escrow: nil, hasEscrow: false, wallet: 0, sol: 0)
-        return Result { try VelocityTrade.build(scope: s, network: chain, config: c, book: b, account: a, intent: intent, blockhash: VelocityProgram.state).review }
+        return { Result { try VelocityTrade.build(scope: s, network: chain, config: c, book: b, account: a, intent: intent, blockhash: VelocityProgram.state).review } }
     }
 
     func prepare(_ intent: VelocityIntent) async throws -> PreparedPerp {

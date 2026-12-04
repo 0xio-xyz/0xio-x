@@ -36,6 +36,7 @@ const METHODS = new Set([
   'getTokenAccountsByOwner',
   'getBalance',
   'getLatestBlockhash',
+  'getBlockHeight',
   'simulateTransaction',
   'sendTransaction',
   'getSignatureStatuses',
@@ -126,7 +127,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now }) {
   );
   const gpa = new Map();
   const lendCache = new Map();
-  const world = createWorld({ env, fetchImpl, now, limiter, json });
+  const world = createWorld({ env, fetchImpl, now, limiter, sendLimiter, json, account: (a) => upstream('mainnet', 'getAccountInfo', [a, { encoding: 'base64', commitment: 'confirmed' }]) });
 
   const urlOf = (name) => (typeof env?.[name] === 'string' && env[name].length > 0 ? env[name] : null);
   const backups = (net, continent) =>

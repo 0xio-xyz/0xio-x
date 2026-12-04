@@ -5,14 +5,31 @@ public struct WorldChain: Codable, Sendable, Equatable {
     public let authority: String
     public let settlementMint: String
     public let blocked: Bool
+    public let router: String?
+    public let lander: String?
+    public let feeScale: Int?
+    public let feeAccount: String?
 
-    enum CodingKeys: String, CodingKey { case program, authority, blocked, settlementMint = "settlement_mint" }
-
-    public init(program: String, authority: String, settlementMint: String, blocked: Bool) {
-        self.program = program; self.authority = authority; self.settlementMint = settlementMint; self.blocked = blocked
+    enum CodingKeys: String, CodingKey {
+        case program, authority, blocked, router, lander, settlementMint = "settlement_mint", feeScale = "fee_scale", feeAccount = "fee_account"
     }
 
-    public var isValid: Bool { [program, authority, settlementMint].allSatisfy { PublicKey(base58: $0) != nil } }
+    public init(program: String, authority: String, settlementMint: String, blocked: Bool, router: String? = nil, lander: String? = nil, feeScale: Int? = nil, feeAccount: String? = nil) {
+        self.program = program; self.authority = authority; self.settlementMint = settlementMint; self.blocked = blocked
+        self.router = router; self.lander = lander; self.feeScale = feeScale; self.feeAccount = feeAccount
+    }
+
+    public var isValid: Bool {
+        [program, authority, settlementMint].allSatisfy { PublicKey(base58: $0) != nil }
+            && [router, lander, feeAccount].allSatisfy { $0.map { PublicKey(base58: $0) != nil } ?? true } && (0...999).contains(feeScale ?? 0)
+    }
+
+    public var trade: WorldTradeConfig? {
+        guard isValid, let r = router.flatMap(PublicKey.init(base58:)), let l = lander.flatMap(PublicKey.init(base58:)),
+              let p = PublicKey(base58: program), let m = PublicKey(base58: settlementMint) else { return nil }
+        let account = feeAccount.flatMap(PublicKey.init(base58:))
+        return WorldTradeConfig(program: p, settlementMint: m, router: r, lander: l, feeScale: account == nil ? 0 : feeScale ?? 0, feeAccount: account)
+    }
 
     public static func parse(_ d: Data) throws -> WorldChain {
         struct Raw: Decodable { let network: String; let world: WorldChain? }
@@ -83,6 +100,7 @@ public protocol WorldSource: Sendable {
     func book(_ ticker: String) async throws -> WorldBook
     func history(_ ticker: String, from: Int64, to: Int64) async throws -> [WorldPoint]
     func positions(_ wallet: String) async throws -> [WorldPosition]
+    func redemptions(_ wallet: String) async throws -> [WorldRedeemRow]
     func verify(_ market: WorldMarket, chain: WorldChain) async throws
     func image(_ url: String?) -> URL?
 }
@@ -154,6 +172,11 @@ public struct WorldLiveSource: WorldSource {
         return try WorldPosition.parse(try await get("positions", [("wallet", wallet)]))
     }
 
+    public func redemptions(_ wallet: String) async throws -> [WorldRedeemRow] {
+        guard PublicKey(base58: wallet) != nil else { throw WorldError.badResponse }
+        return try WorldRedeemRow.parse(try await get("activity", [("wallet", wallet), ("limit", "50")]))
+    }
+
     public func verify(_ market: WorldMarket, chain: WorldChain) async throws {
         guard let ledger = market.ledger(chain.settlementMint), let rpc = endpoint.rpc("mainnet") else { throw WorldMarketAccount.Problem.mints }
         guard let account = try await rpc.ownedAccount(ledger.marketLedger) else { throw WorldMarketAccount.Problem.owner }
@@ -172,5 +195,110 @@ public enum WorldImage {
         guard path.count > 1, path.count <= 300, path.range(of: #"^/(?:[a-z0-9_-]{1,64}/){0,4}[a-z0-9_.-]{1,96}\.(?:png|jpg|jpeg|webp)$"#, options: .regularExpression) != nil,
               !path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
         return base.appendingPathComponent("v1/world/img" + path)
+    }
+}
+
+extension SolanaRPC {
+    func ownedAccounts(_ keys: [PublicKey]) async throws -> [(owner: String, data: [UInt8])?] {
+        let r = try await call("getMultipleAccounts", [keys.map(\.base58), ["encoding": "base64", "commitment": "confirmed"]]) as? [String: Any]
+        guard let v = r?["value"] as? [Any], v.count == keys.count else { throw SolanaRPCError.badResponse }
+        return v.map { a in
+            guard let a = a as? [String: Any], let o = a["owner"] as? String, let d = (a["data"] as? [Any])?.first as? String, let b = Data(base64Encoded: d) else { return nil }
+            return (o, Array(b))
+        }
+    }
+
+    func simulate(_ tx: [UInt8], accounts: [PublicKey]) async throws -> (error: String?, accounts: [[UInt8]?]) {
+        let r = try await call("simulateTransaction", [Data(tx).base64EncodedString(), [
+            "encoding": "base64", "sigVerify": false, "replaceRecentBlockhash": true, "commitment": "confirmed",
+            "accounts": ["encoding": "base64", "addresses": accounts.map(\.base58)],
+        ]]) as? [String: Any]
+        guard let v = r?["value"] as? [String: Any] else { throw SolanaRPCError.badResponse }
+        let err = v["err"].flatMap { $0 is NSNull ? nil : String(describing: $0) }
+        let list = (v["accounts"] as? [Any] ?? []).map { a in ((a as? [String: Any])?["data"] as? [Any])?.first.flatMap { $0 as? String }.flatMap { Data(base64Encoded: $0) }.map(Array.init) }
+        guard err != nil || list.count == accounts.count else { throw SolanaRPCError.badResponse }
+        return (err, list)
+    }
+
+    func blockHeight() async throws -> UInt64 {
+        guard let n = try await call("getBlockHeight", [["commitment": "confirmed"]]) as? NSNumber else { throw SolanaRPCError.badResponse }
+        return n.uint64Value
+    }
+}
+
+extension WorldLiveSource: WorldTradeSource {
+    func mainnet() throws -> SolanaRPC {
+        guard let r = endpoint.rpc("mainnet") else { throw WorldTradeError.unavailable }
+        return r
+    }
+
+    public func order(_ r: WorldOrderRequest) async throws -> WorldOrder {
+        guard let u = r.url(endpoint.base) else { throw WorldTradeError.badOrder }
+        let (d, resp) = try await endpoint.session.data(for: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        switch (resp as? HTTPURLResponse)?.statusCode {
+        case 200: return try WorldOrder.parse(d, request: r)
+        case 400: throw WorldOrderFailure.from(d)
+        case 451: throw WorldError.region
+        case 404: throw WorldError.notFound
+        case let code?: throw WorldError.http(code)
+        case nil: throw WorldError.badResponse
+        }
+    }
+
+    public func tables(_ keys: [PublicKey]) async throws -> [PublicKey: [PublicKey]] {
+        guard !keys.isEmpty else { return [:] }
+        let found = try await mainnet().ownedAccounts(keys)
+        var out: [PublicKey: [PublicKey]] = [:]
+        for (k, a) in zip(keys, found) {
+            guard let a else { throw WorldTradeError.table }
+            out[k] = try LookupTable.addresses(owner: a.owner, data: a.data)
+        }
+        return out
+    }
+
+    public func mint(_ mint: PublicKey) async throws -> SwapMint {
+        guard let a = try await mainnet().ownedAccounts([mint]).first ?? nil else { throw SwapError.badMint }
+        return try SwapMint.parse(mint, owner: a.owner, data: a.data)
+    }
+
+    public func tokenAccounts(_ keys: [PublicKey]) async throws -> [[UInt8]?] { try await mainnet().accounts(keys) }
+    public func lamports(_ address: PublicKey) async throws -> UInt64 { try await mainnet().balance(address.base58) }
+    public func simulate(_ tx: [UInt8], accounts: [PublicKey]) async throws -> (error: String?, accounts: [[UInt8]?]) { try await mainnet().simulate(tx, accounts: accounts) }
+    public func blockHeight() async throws -> UInt64 { try await mainnet().blockHeight() }
+
+    public func status(_ signature: String) async throws -> PredictTxStatus {
+        switch try await mainnet().status(signature) {
+        case "failed": .failed
+        case "confirmed", "finalized": .confirmed
+        default: .unknown
+        }
+    }
+
+    // Only a clear answer from the Worker or Lander counts as not sent; anything else may have landed.
+    public func send(_ tx: [UInt8]) async throws -> String {
+        let sig = V0Transaction.signature(tx)
+        var r = URLRequest(url: endpoint.base.appendingPathComponent("v1/world/send"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["transaction": Data(tx).base64EncodedString()])
+        let d: Data, resp: URLResponse
+        do { (d, resp) = try await endpoint.session.data(for: r) } catch { throw WorldSendError.unclear(sig) }
+        let code = (resp as? HTTPURLResponse)?.statusCode
+        switch code {
+        case 200:
+            guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let s = o["signature"] as? String, s == sig else { throw WorldSendError.unclear(sig) }
+            return s
+        case 400, 413, 415, 422, 429, 451, 503: throw WorldSendError.rejected
+        default: throw WorldSendError.unclear(sig)
+        }
+    }
+}
+
+public struct WorldOrderFailure: Error, Sendable, Equatable {
+    public let code: String
+
+    static func from(_ d: Data) -> WorldOrderFailure {
+        let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+        return WorldOrderFailure(code: (o?["code"] as? String) ?? (o?["error"] as? String) ?? "bad_request")
     }
 }

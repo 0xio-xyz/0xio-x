@@ -345,3 +345,22 @@ public enum WorldBoard {
         }
     }
 }
+
+public struct WorldRedeemRow: Sendable, Equatable {
+    public let signature: String
+    public let marketTicker: String
+    public let title: String
+    public let side: Outcome
+    public let amount: UInt64
+    public let time: Int64
+
+    public static func parse(_ d: Data) throws -> [WorldRedeemRow] {
+        guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rows = o["activity"] as? [[String: Any]] else { throw WorldError.badResponse }
+        return rows.compactMap { r in
+            guard r["kind"] as? String == "redeem", let sig = r["signature"] as? String, let t = r["marketTicker"] as? String, WorldText.isTicker(t),
+                  let side = Outcome(rawValue: r["outcome"] as? String ?? ""), let amount = (r["totalUsd"] as? String).flatMap({ UInt64($0) }), amount > 0 else { return nil }
+            let time = (r["blockTimestamp"] as? NSNumber)?.int64Value ?? 0
+            return WorldRedeemRow(signature: sig, marketTicker: t, title: WorldText.clean(r["marketTitle"] as? String ?? t), side: side, amount: amount, time: time)
+        }
+    }
+}

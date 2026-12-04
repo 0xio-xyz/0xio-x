@@ -44,12 +44,14 @@ Every request is checked before anything goes upstream. A method outside the all
 | --- | --- | --- |
 | `/mainnet` | `POST` | JSON-RPC 2.0 answer from the mainnet provider |
 | `/devnet` | `POST` | JSON-RPC 2.0 answer from the devnet provider |
-| `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict, plus `world: {"program","authority","settlement_mint","blocked"}` on mainnet (then `private`); `503` when a value is missing or invalid |
+| `/v1/config?network=mainnet` | `GET` | `{"network","program","fee_wallet","fee_bps"}` for Predict, plus `world: {"program","authority","settlement_mint","router","lander","fee_scale","fee_account","blocked"}` on mainnet (then `private`); `503` when a value is missing or invalid |
 | `/v1/perp/book?network=mainnet&market=SOL-PERP` | `GET` | Velocity order book from the public DLOB server (`/l2`, 20 levels, AMM included), trimmed to `{"network","market","bids","asks","oracle","slot","ts"}`, cached 1 s; `503` on a network without `DLOB_URL` |
 | `/v1/perp/config?network=devnet` | `GET` | `{"network","program","builder","builder_fee_tenth_bps","blocked"}` for Velocity perps; `blocked` is true for a country in `PERP_BLOCKED_COUNTRIES` or no country; `503` when the network has no perp program or a value is invalid; `private, max-age=300` |
 | `/v1/lend?network=devnet` | `GET` | `{"network","program","referrer","markets":[{"address","reserves"}],"blocked"}` for Kamino Lend; reserves found by getProgramAccounts (Reserve size, market at offset 32, keys only), at most 64 a market, kept 5 min per isolate; `blocked` is true for a country in `LEND_BLOCKED_COUNTRIES` or no country; `503` without a program, a referrer or markets; `no-store` |
 | `/v1/markets?network=mainnet` | `GET` | Predict markets, `status` `open` (default, liquid and not ended), `awaiting` (ended, not resolved), `resolved` or `all`; `sort` `ending` (default, end time soonest first) or `new` (start time newest first); `limit` (20, at most 50) and `cursor` to page; each market carries `start_ts`, `yes_mint`, `no_mint`, `initial_price_bps`, `pool` and the `yes_supply` and `no_supply` of its mints; with `wallet`, `held` lists markets outside the filter where it holds YES or NO; program list cached 15 s |
 | `/v1/world/events`, `/markets`, `/event/{ticker}`, `/market/{ticker}`, `/market/{ticker}/orderbook`, `/market/{ticker}/percentage-history`, `/market/{ticker}/candlesticks`, `/positions?wallet=`, `/activity?wallet=`, `/categories`, `/tags`, `/search?q=` | `GET` | World metadata API (`https://api.world.xyz/api/v1/...`) with `x-api-key` added here; only listed query keys pass; events and search always nest markets, and list markets drop rules and metadata; series in `WORLD_BLOCKED_CATEGORIES` and titles with war words are removed, a single market or event of one is `404`; cached 2 s (order book), 10 s (wallet, private), 20 s (lists and markets), 60 s (history), 10 min (taxonomy and the series list); `451 {"error":"region"}` for a country in `WORLD_BLOCKED_COUNTRIES` or no country; `503` without the key or the series list |
+| `/v1/world/order?userPublicKey=&inputMint=&outputMint=&amount=&slippageBps=` | `GET` | a World order (quote plus an unsigned v0 transaction) from `WORLD_ORDER_URL/order` with the key added here; only those five keys pass (no payout receiver, destination, sponsor or fee override); one of the mints must be YES or NO of an active, allowed World market; our fee (`platformFeeScale`, `feeAccount`) is added only while `WORLD_FEE_ACCOUNT` exists on chain as a CASH account owned by `FEE_WALLET` (checked every 10 min when ready, every minute when missing; never created here); the answer adds `market` and `app_fee` (`{scale, account}` or null); World errors come back as `400 {"error":"order","code"}`; `no-store` |
+| `/v1/world/send` | `POST` | `{"transaction": base64}` is forwarded to Lander (`sendTransaction`, base64, `skipPreflight`) only if it is at most 1232 bytes, a v0 message with exactly 2 signers where the second is `WORLD_LANDER_SIGNER` and its slot is empty, slot 0 is a valid ed25519 signature over the message by the first signer, and every program is compute budget, `WORLD_ROUTER`, Token, Token 2022 or the associated token program; answers `{"signature"}`, `400 {"error"}` when refused (never forwarded), `422 {"error":"rejected","signature"}` on a Lander error, `502 {"error":"unclear","signature"}` when the outcome is unknown; shares the per IP send limit |
 | `/v1/world/img/{path}` | `GET` | a cover image from `WORLD_IMAGE_HOST` (png, jpeg, webp, at most 4 MB), no key sent, cached a day |
 | `/health` | `GET` | `{"status":"ok","networks":[...]}`, only networks with a configured provider |
 
@@ -62,7 +64,7 @@ Any other path is `404`, a wrong method `405`, `OPTIONS` `204`. Pages served fro
 | Content type | `application/json` | `415` |
 | Body | 64 KB | `413`, before parsing |
 | Batch | 10 calls | `400` with JSON-RPC `-32600` |
-| Methods | `getAccountInfo`, `getMultipleAccounts`, `getProgramAccounts`, `getTokenAccountsByOwner`, `getBalance`, `getLatestBlockhash`, `simulateTransaction`, `sendTransaction`, `getSignatureStatuses`, `getRecentPrioritizationFees`, `getSignaturesForAddress`, `getTransaction` | JSON-RPC `-32601` `method not allowed` |
+| Methods | `getAccountInfo`, `getMultipleAccounts`, `getProgramAccounts`, `getTokenAccountsByOwner`, `getBalance`, `getLatestBlockhash`, `getBlockHeight`, `simulateTransaction`, `sendTransaction`, `getSignatureStatuses`, `getRecentPrioritizationFees`, `getSignaturesForAddress`, `getTransaction` | JSON-RPC `-32601` `method not allowed` |
 | `getMultipleAccounts` | 100 keys | JSON-RPC `-32602` |
 | `getSignatureStatuses` | 256 signatures | JSON-RPC `-32602` |
 | `getRecentPrioritizationFees` | 128 accounts | JSON-RPC `-32602` |
@@ -80,6 +82,10 @@ Responses carry `cache-control: no-store`. A `getProgramAccounts` result is kept
 ### `src/app.js`
 
 Routing, request checks, the getProgramAccounts cache and the upstream call. Upstream ids are replaced by the call's position and the client's ids are put back, so duplicate or null ids in a batch still map to the right answer.
+
+### `src/world.js`, `src/worldtrade.js`
+
+The World proxy: metadata routes, covers, `/order` and `/send`. `worldtrade.js` parses a v0 transaction (signatures, header, static keys, instructions, lookups), verifies the user signature with Web Crypto Ed25519 and reads our CASH fee account.
 
 ### `src/ratelimit.js`
 
@@ -109,6 +115,10 @@ Per IP (`cf-connecting-ip`): a counter per isolate plus the Workers rate limit b
 | `WORLD_BLOCKED_CATEGORIES` | var | `politics` | World categories never served |
 | `WORLD_BLOCKED_WORDS` | var | war words | title words that hide an event or market |
 | `WORLD_IMAGE_HOST` | var | `m.world.xyz` | host of World covers |
+| `WORLD_ORDER_URL`, `WORLD_LANDER_URL` | var | `https://quote-api.world.xyz`, `https://lander.world.xyz` | World order API and Lander |
+| `WORLD_ROUTER`, `WORLD_LANDER_SIGNER` | var | World's router program and Lander signer | the only router `/send` accepts and the required second signer; also served in `/v1/config` for the app checker; `/order` and `/send` answer `503` without them |
+| `WORLD_FEE_SCALE` | var | `10` | `platformFeeScale` (k with 3 decimals; fee = k p (1 - p) contracts, so 10 is 0.5% of the trade at 50c and 0.15% at 85c); `0` turns our fee off |
+| `WORLD_FEE_ACCOUNT` | var | the CASH (Token 2022) associated account of `FEE_WALLET` | receives our fee; used only once it exists on chain |
 | `RATE_LIMIT_PER_MINUTE` | var | `120` | per IP calls a minute in each isolate |
 | `SEND_PER_MINUTE` | var | `10` | per IP sendTransaction calls a minute in each isolate |
 | `IP_LIMIT` | rate limit binding | 120 per 60 s | per IP limit across isolates |

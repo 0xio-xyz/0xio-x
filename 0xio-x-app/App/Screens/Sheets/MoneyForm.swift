@@ -117,6 +117,7 @@ struct SheetHost: View {
         case .predictClaim(let m): PredictSettleSheet(market: m, action: .claim)
         case .predictRedeem(let m): PredictSettleSheet(market: m, action: .redeem)
         case .predictList(let k): PredictListSheet(kind: k)
+        case .worldTrade(let t, let k, let o): WorldTradeSheet(ticker: t, kind: k, initial: o)
         }
     }
 }

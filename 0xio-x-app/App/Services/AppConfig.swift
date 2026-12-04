@@ -55,7 +55,12 @@ enum AppConfig {
         #endif
     }
 
-    static var predict: PredictEndpoint? { PredictEndpoint(value("XRpcURL")) }
+    static var predict: PredictEndpoint? {
+        #if DEBUG && targetEnvironment(simulator)
+        if let local = UserDefaults.standard.string(forKey: "XLocalRpc"), let e = PredictEndpoint(local, allowLocal: true) { return e }
+        #endif
+        return PredictEndpoint(value("XRpcURL"))
+    }
     static var swap: SwapEndpoint? { SwapEndpoint(value("XSwapURL")) }
 
     static func predictSource() -> (any PredictChainSource)? {

@@ -24,7 +24,7 @@ struct PredictResultView: View {
 
     var body: some View {
         let store = model.predict
-        if let j = store.job { page(j, store) } else { Color.clear }
+        if let j = store.job ?? store.world.job { page(j, store) } else { Color.clear }
     }
 
     func title(_ j: PredictJob) -> String {
@@ -47,7 +47,7 @@ struct PredictResultView: View {
         switch j.action {
         case .buy: PredictFormat.shares(j.amount) + " " + j.side.label + " shares"
         case .switchSide: PredictFormat.shares(j.amount) + " " + (j.side == .yes ? Outcome.no : .yes).label + " shares"
-        default: PredictFormat.usdc(j.amount) + " USDC"
+        default: PredictFormat.usdc(j.amount) + (j.world ? " CASH" : " USDC")
         }
     }
 
@@ -88,7 +88,7 @@ struct PredictResultView: View {
                     plain("Close") { finish(j) }
                 case .confirmed:
                     InkKey(title: "Done") { finish(j) }
-                    if let s = j.signature, let chain = store.chain, let u = PredictNetwork.explorer(s, chain: chain) { plain("View on Solscan") { UIApplication.shared.open(u) } }
+                    if let s = j.signature, let chain = j.world ? "mainnet" : store.chain, let u = PredictNetwork.explorer(s, chain: chain) { plain("View on Solscan") { UIApplication.shared.open(u) } }
                 case .notConfirmed:
                     InkKey(title: "Done") { finish(j) }
                 }
@@ -110,11 +110,26 @@ struct PredictResultView: View {
     }
 
     func finish(_ j: PredictJob) {
+        if j.world {
+            model.predict.world.job = nil
+            model.closePredictResult(claim: true, market: j.market)
+            return
+        }
         model.predict.job = nil
         model.closePredictResult(claim: j.action != .buy, market: j.market)
     }
 
     func retry(_ j: PredictJob) {
+        if j.world {
+            let w = model.predict.world
+            w.job = nil
+            model.closePredictResult(claim: true, market: j.market)
+            guard var d = w.draft, d.ticker == j.market else { return }
+            d.reviewing = true
+            w.draft = d
+            model.sheet = .worldTrade(d.ticker, d.kind, d.side)
+            return
+        }
         model.predict.job = nil
         model.closePredictResult(claim: true, market: j.market)
         switch j.action {

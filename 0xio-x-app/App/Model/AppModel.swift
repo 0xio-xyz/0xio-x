@@ -35,6 +35,7 @@ enum SheetRoute: Identifiable, Equatable {
     case predictTrade(String, PredictAction, Outcome)
     case predictRedeem(String)
     case predictList(String)
+    case worldTrade(String, WorldTradeKind, Outcome)
     case cashSoon
 
     var id: String {
@@ -54,6 +55,7 @@ enum SheetRoute: Identifiable, Equatable {
         case .predictTrade(let m, let a, let o): "predict-" + a.rawValue + "-" + m + "-" + o.rawValue
         case .predictRedeem(let m): "redeem-" + m
         case .predictList(let k): "predict-list-" + k
+        case .worldTrade(let t, let k, let o): "world-" + k.rawValue + "-" + t + "-" + o.rawValue
         case .cashSoon: "cash-soon"
         }
     }

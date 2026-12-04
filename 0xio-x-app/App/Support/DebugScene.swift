@@ -47,6 +47,15 @@ enum DebugScene {
                 if model.pushes != [.worldMarket(Self.arg("-XMkt") ?? "")] { model.tab = .predict; model.pushes = [.worldMarket(Self.arg("-XMkt") ?? "")] }
                 try? await Task.sleep(for: .seconds(1))
             }
+        case "world-buy", "world-review", "world-sell":
+            await predictReady(model)
+            let t = Self.arg("-XMkt") ?? "", side: Outcome = Self.arg("-XSide") == "no" ? .no : .yes, w = model.predict.world
+            for _ in 0..<30 where w.listed(t) == nil || w.chain == nil { await w.load(t); try? await Task.sleep(for: .seconds(1)) }
+            await w.refreshBalances()
+            model.tab = .predict; model.pushes = [.worldMarket(t)]
+            let kind: WorldTradeKind = scene == "world-sell" ? .sell : .buy
+            w.draft = WorldDraft(ticker: t, kind: kind, side: side, pay: Self.arg("-XPay") == "usdc" ? .usdc : .cash, amount: Self.arg("-XAmt") ?? "1", reviewing: scene == "world-review")
+            model.sheet = .worldTrade(t, kind, side)
         case "predict-market", "predict-resolved":
             await predictReady(model)
             model.tab = .predict; model.pushes = [.predictMarket(predictID(scene == "predict-resolved" ? "res" : Self.arg("-XMkt") ?? "0"))]

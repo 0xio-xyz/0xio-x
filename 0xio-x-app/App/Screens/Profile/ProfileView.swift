@@ -35,7 +35,7 @@ struct ProfileView: View {
             let p = model.plainPortfolio, px = model.prices
             let parts = BalancePart.split(p, prices: px, catalog: c, perps: model.perpsValue).filter { AppConfig.privacyEnabled || $0.kind != .private }
             let rows = Urgency.rows(p, prices: px, catalog: c, lending: model.lend.position, names: model.lendNames, quotes: model.perps.quotes)
-            let preds = model.predict.positions(at: model.now), worlds = model.predict.world.positions
+            let preds = model.predict.positions(at: model.now), worlds = model.predict.world.positions, redeemed = model.predict.world.recentRedemptions(model.now)
             if parts.isEmpty && p.positions.isEmpty && model.lend.position.isEmpty && preds.isEmpty && worlds.isEmpty {
                 VStack(spacing: 22) {
                     MarkView(size: 64)
@@ -65,6 +65,7 @@ struct ProfileView: View {
                         }
                         if filter != .predictions && !rows.isEmpty { Card { ForEach(rows) { UrgentRow(row: $0) } }.padding(.bottom, preds.isEmpty && worlds.isEmpty ? 0 : 8) }
                         if filter != .perps && !worlds.isEmpty { ForEach(worlds) { WorldPositionRow(position: $0).padding(.bottom, 8) } }
+                        if filter != .perps && !redeemed.isEmpty { ForEach(redeemed) { WorldRedeemedRow(item: $0).padding(.bottom, 8) } }
                         if filter != .perps && !preds.isEmpty {
                             let due = preds.filter(\.claimable).reduce(0) { $0 + PredictUnits.usdc($1.shares) }
                             if filter == .predictions && due > 0.005 {
@@ -90,7 +91,7 @@ struct ProfileView: View {
     }
 
     func total(_ p: Portfolio, _ px: Prices, _ c: Catalog) -> some View {
-        let t = Valuation.total(p, px, c, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed, d = Valuation.dayChange(p, px, c, opens: model.feed?.opens ?? [:])
+        let t = Valuation.total(p, px, c, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed + model.predict.world.value, d = Valuation.dayChange(p, px, c, opens: model.feed?.opens ?? [:])
         return VStack(alignment: .leading, spacing: 0) {
             Text("Total").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 20)
             Rolling(text: Format.usd(t), font: .x(.display)).tracking(-0.6).frame(height: 34).minimumScaleFactor(0.6)

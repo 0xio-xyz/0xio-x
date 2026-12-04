@@ -514,15 +514,20 @@ public struct PredictEndpoint: Sendable {
     public let base: URL
     let session: URLSession
 
-    public init?(_ raw: String, session: URLSession = .shared) {
+    let local: Bool
+
+    public init?(_ raw: String, session: URLSession = .shared, allowLocal: Bool = false) {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let u = URL(string: s), u.scheme?.lowercased() == "https", u.host?.isEmpty == false, u.query == nil else { return nil }
+        guard let u = URL(string: s), u.host?.isEmpty == false, u.query == nil else { return nil }
+        let loopback = allowLocal && u.scheme?.lowercased() == "http" && ["localhost", "127.0.0.1"].contains(u.host ?? "")
+        guard u.scheme?.lowercased() == "https" || loopback else { return nil }
         base = u
+        local = loopback
         self.session = session
     }
 
     public func rpc(_ network: String) -> SolanaRPC? {
-        SolanaRPC(base.appendingPathComponent(network).absoluteString, network: network, session: session)
+        SolanaRPC(base.appendingPathComponent(network).absoluteString, network: network, session: session, allowLocal: local)
     }
 
     public func config(_ network: String, store: PredictConfigStore) async throws -> PredictConfig {

@@ -89,7 +89,7 @@ extension SheetRoute {
     var isLendInfo: Bool { if case .lendInfo = self { true } else { false } }
     var isCashSoon: Bool { self == .cashSoon || (!AppConfig.onRampLive && self == .cashOut) }
     var isCashTiles: Bool { !AppConfig.onRampLive && self == .cash }
-    var isPredict: Bool { switch self { case .predict, .predictClaim, .predictTrade, .predictRedeem, .predictList: true; default: false } }
+    var isPredict: Bool { switch self { case .predict, .predictClaim, .predictTrade, .predictRedeem, .predictList, .worldTrade: true; default: false } }
 }
 
 struct TabBar: View {

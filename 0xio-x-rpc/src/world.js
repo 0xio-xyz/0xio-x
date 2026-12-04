@@ -1,4 +1,12 @@
+import { feeAccountReady, key32, sendProblem, signatureOf } from './worldtrade.js';
+
 const BASE = 'https://api.world.xyz';
+const ORDER_BASE = 'https://quote-api.world.xyz';
+const LANDER = 'https://lander.world.xyz';
+const FEE_READY_MS = 10 * 60 * 1000;
+const FEE_MISSING_MS = 60 * 1000;
+const MAX_SEND_BODY = 4096;
+const ORDER_KEYS = ['userPublicKey', 'inputMint', 'outputMint', 'amount', 'slippageBps'];
 const TIMEOUT_MS = 8000;
 const ENTRIES = 800;
 const SERIES_TTL_MS = 10 * 60 * 1000;
@@ -58,9 +66,16 @@ export function worldSettings(env) {
   const v = (n) => String(env?.[n] ?? '').trim();
   const list = (n, d) => new Set((v(n) || d).split(',').map((s) => s.trim()).filter(Boolean));
   const program = v('WORLD_PROGRAM'), authority = v('WORLD_AUTHORITY'), mint = v('WORLD_SETTLEMENT_MINT');
+  const url = (n, d) => (/^https:\/\/[a-z0-9.-]+$/.test(v(n)) ? v(n) : d);
+  const router = v('WORLD_ROUTER'), lander = v('WORLD_LANDER_SIGNER'), scale = v('WORLD_FEE_SCALE'), feeAccount = v('WORLD_FEE_ACCOUNT'), feeWallet = v('FEE_WALLET');
+  const fee = /^\d{1,3}$/.test(scale) && Number(scale) > 0 && key32(feeAccount) && key32(feeWallet) ? { scale: Number(scale), account: feeAccount, wallet: feeWallet } : null;
   return {
     key: v('WORLD_API_KEY'),
-    base: /^https:\/\/[a-z0-9.-]+$/.test(v('WORLD_API_URL')) ? v('WORLD_API_URL') : BASE,
+    base: url('WORLD_API_URL', BASE),
+    orderBase: url('WORLD_ORDER_URL', ORDER_BASE),
+    lander: url('WORLD_LANDER_URL', LANDER),
+    trade: key32(router) && key32(lander) ? { router, lander } : null,
+    fee,
     images: /^[a-z0-9.-]+$/.test(v('WORLD_IMAGE_HOST')) ? v('WORLD_IMAGE_HOST') : 'm.world.xyz',
     chain: B58.test(program) && B58.test(authority) && B58.test(mint) ? { program, authority, settlement_mint: mint } : null,
     countries: new Set([...list('WORLD_BLOCKED_COUNTRIES', WORLD_BLOCKED_DEFAULT)].map((c) => c.toUpperCase())),
@@ -71,9 +86,10 @@ export function worldSettings(env) {
 
 export const worldBlocked = (settings, country) => !country || settings.countries.has(String(country).toUpperCase());
 
-export function createWorld({ env, fetchImpl, now, limiter, json }) {
+export function createWorld({ env, fetchImpl, now, limiter, sendLimiter, account, json }) {
   const s = worldSettings(env);
   const cache = new Map();
+  let feeState = { ready: false, until: 0 };
   let series = null;
   let seriesAt = 0;
   let seriesTried = 0;
@@ -190,7 +206,128 @@ export function createWorld({ env, fetchImpl, now, limiter, json }) {
     }
   }
 
+  async function feeReady() {
+    if (!s.fee || !s.chain) return false;
+    if (now() < feeState.until) return feeState.ready;
+    let ready = false;
+    try {
+      ready = feeAccountReady(await account(s.fee.account), { mint: s.chain.settlement_mint, owner: s.fee.wallet });
+    } catch {
+      ready = false;
+    }
+    feeState = { ready, until: now() + (ready ? FEE_READY_MS : FEE_MISSING_MS) };
+    return ready;
+  }
+
+  async function marketOfMint(ok, mint) {
+    const path = `/api/v1/market/by-mint/${mint}`;
+    const hit = cached(path);
+    if (hit) return hit.value;
+    const r = await upstream(path);
+    if (!r) return null;
+    if (r.status !== 200) {
+      put(path, { missing: true }, TTL.market);
+      return { missing: true };
+    }
+    const m = r.data;
+    const value = allowed(ok, m?.eventTicker) && !wordy(m?.title, m?.subtitle) ? m : { missing: true };
+    put(path, value, TTL.market);
+    return value;
+  }
+
+  async function order(request) {
+    const url = new URL(request.url);
+    const q = {};
+    for (const [k] of url.searchParams) if (!ORDER_KEYS.includes(k)) return json({ error: `bad ${k.slice(0, 20)}` }, 400);
+    for (const k of ORDER_KEYS) q[k] = url.searchParams.get(k);
+    for (const k of ['userPublicKey', 'inputMint', 'outputMint']) if (!key32(q[k])) return json({ error: `bad ${k}` }, 400);
+    if (!int(q.amount, 1, 1_000_000_000_000)) return json({ error: 'bad amount' }, 400);
+    if (!int(q.slippageBps, 1, 1000)) return json({ error: 'bad slippageBps' }, 400);
+    if (q.inputMint === q.outputMint) return json({ error: 'bad outputMint' }, 400);
+    const ok = await allowedSeries();
+    if (!ok) return json({ error: 'unavailable' }, 503);
+    const outcome = q.outputMint === s.chain.settlement_mint || !(await marketOfMint(ok, q.outputMint))?.ticker ? q.inputMint : q.outputMint;
+    const m = await marketOfMint(ok, outcome);
+    if (!m) return json({ error: 'upstream' }, 502);
+    if (!m.ticker || m.status !== 'active') return json({ error: 'not found' }, 404);
+    const ledger = m.accounts?.[s.chain.settlement_mint];
+    if (!ledger || (ledger.yesMint !== outcome && ledger.noMint !== outcome)) return json({ error: 'not found' }, 404);
+    const fee = (await feeReady()) ? s.fee : null;
+    const out = new URLSearchParams(ORDER_KEYS.map((k) => [k, q[k]]));
+    if (fee) {
+      out.set('platformFeeScale', String(fee.scale));
+      out.set('feeAccount', fee.account);
+    }
+    try {
+      const res = await fetchImpl(`${s.orderBase}/order?${out}`, { headers: { 'x-api-key': s.key, accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const data = await res.json().catch(() => null);
+      if (res.status === 400 || res.status === 422) {
+        const code = typeof data?.code === 'string' && /^[a-z_]{1,64}$/.test(data.code) ? data.code : 'bad_request';
+        return json({ error: 'order', code }, 400);
+      }
+      if (!res.ok || !data || typeof data !== 'object' || typeof data.transaction !== 'string') {
+        console.warn(`world order ${res.status}`);
+        return json({ error: 'upstream' }, 502);
+      }
+      return json({ ...data, market: m.ticker, app_fee: fee ? { scale: fee.scale, account: fee.account } : null });
+    } catch (e) {
+      console.warn(`world order ${e?.name ?? 'error'}`);
+      return json({ error: 'upstream' }, 502);
+    }
+  }
+
+  async function send(request, ip) {
+    if (!/^application\/json(\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return json({ error: 'unsupported media type' }, 415);
+    if (Number(request.headers.get('content-length')) > MAX_SEND_BODY) return json({ error: 'too large' }, 413);
+    const text = await request.text();
+    if (text.length > MAX_SEND_BODY) return json({ error: 'too large' }, 413);
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return json({ error: 'invalid transaction' }, 400);
+    }
+    const sg = await sendLimiter.check(ip);
+    if (!sg.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(sg.retryAfter) });
+    const tx = body?.transaction;
+    const problem = await sendProblem(tx, s.trade);
+    if (problem) return json({ error: problem }, 400);
+    const signature = signatureOf(tx);
+    let res;
+    try {
+      res = await fetchImpl(s.lander, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', 'x-api-key': s.key },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: [tx, { encoding: 'base64', skipPreflight: true }] }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      console.warn(`world send ${e?.name ?? 'error'}`);
+      return json({ error: 'unclear', signature }, 502);
+    }
+    const data = await res.json().catch(() => null);
+    if (data?.result === signature) return json({ signature });
+    if (res.ok && data?.error && typeof data.error === 'object') {
+      console.warn(`world send rejected ${String(data.error.code ?? '').slice(0, 8)}`);
+      return json({ error: 'rejected', signature }, 422);
+    }
+    console.warn(`world send ${res.status}`);
+    return json({ error: 'unclear', signature }, 502);
+  }
+
+  async function trade(request, sub, country) {
+    const post = sub === '/send';
+    if (request.method !== (post ? 'POST' : 'GET')) return json({ error: 'method not allowed' }, 405, { allow: `${post ? 'POST' : 'GET'}, OPTIONS` });
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    const gate = await limiter.check(ip, 2);
+    if (!gate.ok) return json({ error: 'rate limited' }, 429, { 'retry-after': String(gate.retryAfter) });
+    if (worldBlocked(s, country)) return json({ error: 'region' }, 451);
+    if (!s.key || !s.chain || !s.trade) return json({ error: 'unavailable' }, 503);
+    return post ? send(request, ip) : order(request);
+  }
+
   async function handle(request, sub, country) {
+    if (sub === '/order' || sub === '/send') return trade(request, sub, country);
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method not allowed' }, 405, { allow: 'GET, OPTIONS' });
     const img = sub.match(IMAGE);
     if (img) {
@@ -244,7 +381,9 @@ export function createWorld({ env, fetchImpl, now, limiter, json }) {
   }
 
   function config(country) {
-    return s.chain ? { ...s.chain, blocked: worldBlocked(s, country) } : null;
+    if (!s.chain) return null;
+    const trade = s.trade ? { router: s.trade.router, lander: s.trade.lander, fee_scale: s.fee?.scale ?? 0, fee_account: s.fee?.account ?? null } : {};
+    return { ...s.chain, ...trade, blocked: worldBlocked(s, country) };
   }
 
   return { handle, config };

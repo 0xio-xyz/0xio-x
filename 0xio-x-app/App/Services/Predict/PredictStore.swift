@@ -48,6 +48,7 @@ struct PredictJob: Equatable {
     let amount: UInt64
     var signature: String?
     var state: PredictJobState
+    var world = false
     var claim: Bool { action == .claim }
     var paysUSDC: Bool { action == .claim || action == .redeem || action == .sell }
 }
@@ -90,7 +91,8 @@ final class PredictStore {
     init(source: (any PredictChainSource)?, auth: any AuthService) {
         self.source = source
         self.auth = auth
-        world = WorldStore(source: AppConfig.predict.map { WorldLiveSource(endpoint: $0, store: WorldChainStore(suite: "")) })
+        let live = AppConfig.predict.map { WorldLiveSource(endpoint: $0, store: WorldChainStore(suite: "")) }
+        world = WorldStore(source: live, trade: live, auth: auth)
     }
 
     var chain: String? { scope.flatMap(PredictNetwork.chain) }

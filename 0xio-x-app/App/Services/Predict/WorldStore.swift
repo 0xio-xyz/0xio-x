@@ -1,25 +1,68 @@
 import Foundation
 import XKit
 
+struct WorldDraft: Equatable {
+    let ticker: String
+    var kind: WorldTradeKind
+    var side: Outcome
+    var pay: WorldPay
+    var amount: String
+    var reviewing: Bool
+}
+
+enum WorldPay: String, Equatable { case cash, usdc }
+
+struct WorldRedemption: Equatable, Identifiable {
+    let signature: String
+    let marketTicker: String
+    let title: String
+    let side: Outcome
+    let amount: UInt64
+    let time: Int64
+    var id: String { signature + marketTicker }
+}
+
+struct PreparedWorld: Equatable {
+    let scope: Scope
+    let ticker: String
+    let order: WorldOrder
+    let tx: V0Transaction
+    let review: WorldTradeReview
+    let at: Date
+}
+
 @MainActor @Observable
 final class WorldStore {
     let source: (any WorldSource)?
+    let trade: (any WorldTradeSource)?
+    let auth: any AuthService
     private(set) var scope: Scope?
     private(set) var chain: WorldChain?
     private(set) var blocked = false
     private(set) var loaded = false
     private(set) var sections: [WorldSection] = []
     private(set) var positions: [WorldPosition] = []
-    private(set) var markets: [String: WorldMarket] = [:]
+    var markets: [String: WorldMarket] = [:]
     private(set) var books: [String: WorldBook] = [:]
     private(set) var histories: [String: [WorldPoint]] = [:]
+    var cash: UInt64?
+    var usdc: UInt64?
+    var sol: UInt64?
+    private(set) var redeemed: [WorldRedemption] = []
+    var draft: WorldDraft?
+    var job: PredictJob?
     private var events: [String: WorldEvent] = [:]
     @ObservationIgnored private var loading: Set<String> = []
+    @ObservationIgnored var mints: [PublicKey: SwapMint] = [:]
 
     static let categories = ["sports", "crypto", "finance", "economics", "culture", "weather"]
     static let perCategory = 12
 
-    init(source: (any WorldSource)?) { self.source = source }
+    init(source: (any WorldSource)?, trade: (any WorldTradeSource)?, auth: any AuthService) {
+        self.source = source
+        self.trade = trade
+        self.auth = auth
+    }
 
     var shown: Bool { !blocked && !sections.isEmpty }
     func event(_ ticker: String) -> WorldEvent? { events[ticker] }
@@ -48,6 +91,13 @@ final class WorldStore {
         histories = [:]
         events = [:]
         loading = []
+        cash = nil
+        usdc = nil
+        sol = nil
+        redeemed = []
+        draft = nil
+        job = nil
+        mints = [:]
     }
 
     func refresh() async {
@@ -89,8 +139,13 @@ final class WorldStore {
 
     func refreshPositions() async {
         guard let s = scope, s.network == "solana-mainnet", !blocked, let source else { return }
-        guard let p = try? await source.positions(s.address), scope == s else { return }
-        positions = p
+        async let p = try? source.positions(s.address)
+        async let r = try? source.redemptions(s.address)
+        let (pos, red) = await (p, r)
+        guard scope == s else { return }
+        if let pos { positions = pos }
+        if let red { redeemed = red.map { WorldRedemption(signature: $0.signature, marketTicker: $0.marketTicker, title: $0.title, side: $0.side, amount: $0.amount, time: $0.time) } }
+        await refreshBalances()
     }
 
     func load(_ ticker: String) async {

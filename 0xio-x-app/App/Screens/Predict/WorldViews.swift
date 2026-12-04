@@ -248,8 +248,22 @@ struct WorldMarketView: View {
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
-            InkKey(title: "Soon", enabled: false) {}
+            actions(m)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
+        }
+    }
+
+    func actions(_ m: WorldMarket) -> some View {
+        let w = model.predict.world, ready = m.live && w.chain?.trade != nil && model.scope?.network == "solana-mainnet"
+        let yes = w.holding(m.ticker, .yes), no = w.holding(m.ticker, .no)
+        return VStack(spacing: 8) {
+            if ready, yes > 0 || no > 0 {
+                SoftKey(title: "Sell " + (yes >= no ? Outcome.yes : .no).label) { model.tradeWorld(m.ticker, .sell, yes >= no ? .yes : .no) }
+            }
+            HStack(spacing: 8) {
+                InkKey(title: "Buy YES", fill: X.up, enabled: ready) { model.tradeWorld(m.ticker, .buy, .yes) }
+                InkKey(title: "Buy NO", fill: X.down, enabled: ready) { model.tradeWorld(m.ticker, .buy, .no) }
+            }
         }
     }
 
@@ -303,6 +317,7 @@ struct WorldMarketView: View {
             KVRow("Volume", WorldFormat.usd(m.volume))
             if let oi = m.openInterest { KVRow("Open interest", WorldFormat.usd(oi)) }
             KVRow("Settles in", "CASH")
+            if let r = model.predict.world.redeemed.first(where: { $0.marketTicker == m.ticker }) { KVRow("Redeemed", PredictFormat.usdc(r.amount) + " CASH", color: X.up) }
             if let chain, let l = m.ledger(chain.settlementMint) { KVRow("Market", PredictFormat.mid(l.marketLedger), mono: true) }
         }
     }
@@ -319,11 +334,34 @@ struct WorldPositionRow: View {
                 SideTag(side: p.side)
                 Text(p.marketTitle).font(.x(.body)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                if let pnl = p.unrealizedPnl {
+                if p.status == "determined" {
+                    Text("Redeeming").font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize()
+                } else if let pnl = p.unrealizedPnl {
                     let v = pnl / 1_000_000
                     Text(Format.signedUSD(v)).font(.x(.value, .semibold)).foregroundStyle(v < 0 ? X.down : X.up).monospacedDigit().fixedSize()
                 }
                 Text(p.marketValue.map(PredictFormat.usd) ?? PredictFormat.shares(p.size)).font(.x(.body)).monospacedDigit().fixedSize()
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowStyle())
+        .background(RaisedShape(radius: 18))
+    }
+}
+
+struct WorldRedeemedRow: View {
+    let item: WorldRedemption
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { model.openWorldMarket(item.marketTicker) } label: {
+            HStack(spacing: 8) {
+                SideTag(side: item.side)
+                Text(item.title).font(.x(.body)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text("Redeemed").font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize()
+                Text(PredictFormat.usd(item.amount)).font(.x(.body)).foregroundStyle(X.up).monospacedDigit().fixedSize()
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())

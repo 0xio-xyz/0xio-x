@@ -11,9 +11,10 @@ public struct SolanaRPC: Sendable {
     public let network: String
     let session: URLSession
 
-    public init?(_ raw: String, network: String, session: URLSession = .shared) {
+    public init?(_ raw: String, network: String, session: URLSession = .shared, allowLocal: Bool = false) {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, let u = URL(string: s), u.scheme?.lowercased() == "https", let h = u.host, !h.isEmpty else { return nil }
+        guard !s.isEmpty, let u = URL(string: s), let h = u.host, !h.isEmpty,
+              u.scheme?.lowercased() == "https" || (allowLocal && u.scheme?.lowercased() == "http" && ["localhost", "127.0.0.1"].contains(h)) else { return nil }
         url = u
         self.network = network
         self.session = session

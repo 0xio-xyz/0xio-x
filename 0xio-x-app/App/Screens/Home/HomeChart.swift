@@ -12,7 +12,7 @@ struct HomeTotal: View {
 
     var body: some View {
         let c = model.catalog, p = model.plainPortfolio, px = model.prices
-        let total = c.map { Valuation.total(p, px, $0, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed } ?? 0
+        let total = c.map { Valuation.total(p, px, $0, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed + model.predict.world.value } ?? 0
         let day = c.map { Valuation.dayChange(p, px, $0, opens: model.feed?.opens ?? [:]) } ?? 0
         let series = seriesFor(total, p)
         let idx = scrub.map { Int(($0 * Double(max(0, series.count - 1))).rounded()) }

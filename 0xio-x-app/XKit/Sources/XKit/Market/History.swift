@@ -8,6 +8,7 @@ public enum HistoryRange: Int, CaseIterable, Sendable {
 }
 
 public enum HistoryShape {
+    #if DEBUG
     public static func relative(_ r: HistoryRange) -> [Double] {
         guard r != .day else { return [] }
         var g = Mulberry32(seed: 31 + r.rawValue)
@@ -16,6 +17,7 @@ public enum HistoryShape {
         for _ in 1..<n { v = v / (1 + (g.next() - 0.46) * vol); a.insert(v, at: 0) }
         return a
     }
+    #endif
 
     public static func resample(_ a: [Double], columns: Int) -> [Double] {
         guard a.count > 1, columns > 1 else { return a }

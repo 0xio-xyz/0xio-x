@@ -108,6 +108,19 @@ public struct WidgetCache: Sendable {
         defaults?.set(d, forKey: Self.key(s.network))
     }
 
+    public var network: String? { defaults?.string(forKey: "widget-network").flatMap { $0.isEmpty ? nil : $0 } }
+
+    public func catalog(_ network: String) -> Catalog? {
+        guard let d = defaults?.data(forKey: "widget-catalog:" + network), let c = try? Self.decoder.decode(Catalog.self, from: d), c.network.id == network else { return nil }
+        return c
+    }
+
+    public func save(_ c: Catalog) {
+        guard let d = try? Self.encoder.encode(c) else { return }
+        defaults?.set(d, forKey: "widget-catalog:" + c.network.id)
+        defaults?.set(c.network.id, forKey: "widget-network")
+    }
+
     static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970; return e }()
     static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d }()
 }

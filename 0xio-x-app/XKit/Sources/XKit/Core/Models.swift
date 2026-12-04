@@ -9,19 +9,24 @@ public struct Asset: Sendable, Identifiable, Equatable, Codable {
     public let mint: String?
     public let price: Double
     public let dayChange: Double
-    public let seed: Int
-    public let volatility: Double
-    public let maxLeverage: Double
-    public let maintenance: Double
-    public let ltv: Double
-    public let liquidationThreshold: Double
+    public let seed: Int?
+    public let volatility: Double?
+    public let maxLeverage: Double?
+    public let maintenance: Double?
+    public let ltv: Double?
+    public let liquidationThreshold: Double?
     public let quantityDigits: Int
     public var id: String { symbol }
 
-    public init(symbol: String, name: String, kind: AssetKind, mint: String? = nil, price: Double, dayChange: Double, seed: Int, volatility: Double, maxLeverage: Double, maintenance: Double, ltv: Double, liquidationThreshold: Double, quantityDigits: Int) {
+    public init(symbol: String, name: String, kind: AssetKind, mint: String? = nil, price: Double, dayChange: Double, seed: Int? = nil, volatility: Double? = nil, maxLeverage: Double? = nil, maintenance: Double? = nil, ltv: Double? = nil, liquidationThreshold: Double? = nil, quantityDigits: Int) {
         self.symbol = symbol; self.name = name; self.kind = kind; self.mint = mint; self.price = price; self.dayChange = dayChange; self.seed = seed
         self.volatility = volatility; self.maxLeverage = maxLeverage; self.maintenance = maintenance; self.ltv = ltv
         self.liquidationThreshold = liquidationThreshold; self.quantityDigits = quantityDigits
+    }
+
+    public static func quantityDigits(price: Double) -> Int {
+        guard price.isFinite, price > 0 else { return 4 }
+        return max(2, min(8, Int(log10(price).rounded(.up)) + 1))
     }
 }
 
@@ -97,15 +102,15 @@ public struct Catalog: Sendable, Equatable, Codable {
     public let assets: [Asset]
     public let stables: [String: Double]
     public let perps: [String: PerpParams]
-    public let fees: Fees
+    public let fees: Fees?
     public let leverageSteps: [Double]
     public let fiat: [FiatCurrency]
     public let privateAssets: [String]
     public let recipients: [Recipient]
-    public let feed: FeedParams
-    public let codeSeconds: Int
+    public let feed: FeedParams?
+    public let codeSeconds: Int?
 
-    public init(network: Network, assets: [Asset], stables: [String: Double], perps: [String: PerpParams], fees: Fees, leverageSteps: [Double], fiat: [FiatCurrency], privateAssets: [String], recipients: [Recipient], feed: FeedParams, codeSeconds: Int) {
+    public init(network: Network, assets: [Asset], stables: [String: Double], perps: [String: PerpParams] = [:], fees: Fees? = nil, leverageSteps: [Double] = [], fiat: [FiatCurrency] = [], privateAssets: [String] = [], recipients: [Recipient] = [], feed: FeedParams? = nil, codeSeconds: Int? = nil) {
         self.network = network; self.assets = assets; self.stables = stables; self.perps = perps
         self.fees = fees; self.leverageSteps = leverageSteps; self.fiat = fiat; self.privateAssets = privateAssets; self.recipients = recipients
         self.feed = feed; self.codeSeconds = codeSeconds

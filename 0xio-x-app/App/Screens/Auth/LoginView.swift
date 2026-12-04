@@ -103,6 +103,7 @@ struct LoginView: View {
     }
 
     var se: Bool { full < 700 }
+    var signInOff: Bool { model.auth is UnavailableAuthService }
     var k: CGFloat { typeSize.isAccessibilitySize ? 1.24 : 1 }
 
     var gated: Bool {
@@ -146,6 +147,7 @@ struct LoginView: View {
             let chartBottom: CGFloat = se ? (xl ? 212 : 194) : wide ? 280 : 256
             let buttonBottom: CGFloat = se ? 28 : 76, buttonH: CGFloat = se ? 44 : 48
             let headSize: CGFloat = (se ? 30 : 34) + (xl ? 2 : 0)
+            let status = !model.online ? "Offline" : signInOff ? AuthFailure.notSetUp.message : failure ?? ""
             ZStack(alignment: .topLeading) {
                 Lockup(height: 44)
                     .frame(width: geo.size.width)
@@ -165,11 +167,11 @@ struct LoginView: View {
                 .offset(x: 24)
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(model.online ? X.down : X.muted).frame(width: 8, height: 8)
-                    Text(model.online ? (failure ?? "") : "Offline").font(.x(.body)).foregroundStyle(model.online ? X.down : X.muted).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(status).font(.x(.body)).foregroundStyle(model.online ? X.down : X.muted).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .frame(width: geo.size.width, height: 22)
                 .offset(y: full - buttonBottom - buttonH - 23 - top)
-                .opacity(!model.online || !(failure ?? "").isEmpty ? 1 : 0)
+                .opacity(status.isEmpty ? 0 : 1)
                 Button { withAnimation(X.sheetMove) { stage = .email } } label: {
                     Text("Continue").font(.x(.title, .semibold))
                         .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: buttonH).foregroundStyle(X.paper)
@@ -177,8 +179,8 @@ struct LoginView: View {
                 .buttonStyle(DepthPress(radius: 24, ink: true, small: false))
                 .frame(width: Geo.length(geo.size.width - 48))
                 .offset(x: 24, y: full - buttonBottom - buttonH - top)
-                .opacity(model.online && !busy ? 1 : 0.4)
-                .allowsHitTesting(model.online && !busy)
+                .opacity(model.online && !busy && !signInOff ? 1 : 0.4)
+                .allowsHitTesting(model.online && !busy && !signInOff)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }

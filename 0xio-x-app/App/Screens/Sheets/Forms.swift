@@ -11,7 +11,7 @@ struct CashOutForm: View {
     var body: some View {
         let f = model.catalog?.fiat(code)
         let v = AmountInput.value(amt)
-        let fee = v * (model.catalog?.fees.ramp ?? 0)
+        let fee = v * (model.catalog?.fees?.ramp ?? 0)
         let got = f.map { max(0, (v - fee) * $0.perUSDC) } ?? 0
         let action = MoneyAction.cashOut(currency: code, usdc: v, method: method)
         let check = model.quotes?.check(action) ?? .unsupported
@@ -57,7 +57,7 @@ struct CashForm: View {
     var body: some View {
         let f = model.catalog?.fiat(code)
         let v = AmountInput.value(amt)
-        let fee = v * (model.catalog?.fees.ramp ?? 0)
+        let fee = v * (model.catalog?.fees?.ramp ?? 0)
         let got = f.map { max(0, (v - fee) / $0.perUSDC) } ?? 0
         let action = MoneyAction.cash(currency: code, amount: v, method: method, toPrivate: toPrivate)
         ZStack(alignment: .topTrailing) {

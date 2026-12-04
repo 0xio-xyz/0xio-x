@@ -92,7 +92,7 @@ cp Config/Push.example.xcconfig Config/Push.xcconfig        # X_PUSH_URL, option
 open "0xio X.xcodeproj"
 ```
 
-xcconfig reads `//` as a comment, so write URLs as `https:/$()/host`. Run the `0xio X` scheme (Debug, mock engine) or `0xio X Beta` (optimised like Release, with the mock engine and live data). Without a Privy config the app signs in with a mock account.
+xcconfig reads `//` as a comment, so write URLs as `https:/$()/host`. Run the `0xio X` scheme (Debug) or `0xio X Beta` (optimised like Release, live data only). Mock data and a mock account exist only in a Debug simulator: pass `-XMockData` (and `-XMockAuth` to skip Privy). Release and Beta never fall back to mock data; without a Privy config sign in is unavailable.
 
 ### Workers
 

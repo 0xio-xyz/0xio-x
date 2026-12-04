@@ -20,7 +20,7 @@ public enum Urgency {
     public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = [], quotes: [String: PositionQuote] = [:]) -> [MoneyRow] {
         let ps = p.positions.filter { $0.size > 0 }.map { x -> (Position, Double, Double?) in
             if let q = quotes[x.id] { return (x, PerpMath.distance(side: x.side, mark: q.mark, liquidation: q.liquidation), q.liquidation) }
-            let l = PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: c.asset(x.symbol)?.maintenance ?? 0.05)
+            let l = c.asset(x.symbol)?.maintenance.flatMap { PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: $0) }
             return (x, PerpMath.distance(side: x.side, mark: prices[x.symbol], liquidation: l), l)
         }
         .sorted { $0.1 < $1.1 }

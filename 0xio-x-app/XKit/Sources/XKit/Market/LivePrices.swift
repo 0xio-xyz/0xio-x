@@ -320,11 +320,13 @@ public actor LiveCache {
 public struct LiveMarketProvider: MarketProvider {
     public let base: any MarketProvider
     public let client: PricesClient
+    public let live: LiveCatalog?
     let cache = LiveCache()
 
-    public init(base: any MarketProvider, client: PricesClient) { self.base = base; self.client = client }
+    public init(base: any MarketProvider, client: PricesClient, live: LiveCatalog? = nil) { self.base = base; self.client = client; self.live = live }
 
     public func catalog() async throws -> Catalog {
+        if let live { return try await live.build(try await client.prices(), client: client) }
         let c = try await base.catalog()
         guard let p = try? await client.prices() else { return c }
         return c.applying(p.quotes)

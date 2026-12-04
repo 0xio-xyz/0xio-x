@@ -126,7 +126,7 @@ enum SignalFeed {
 
     static var source: (any SignalsSource)? {
         let live = WidgetEnv.client.map(SignalsClient.init)
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         return FallbackSignals(primary: live, fallback: SignalSamples.source)
         #else
         return live
@@ -135,6 +135,7 @@ enum SignalFeed {
 
     static func load(odds leverages: [Int] = [], flow: Bool = false, crowding: Bool = false, mood: Bool = false, spikeUSD: Int) async -> SignalSnapshot? {
         let n = WidgetEnv.network
+        guard !n.isEmpty else { return nil }
         var s = cache.load(n) ?? SignalSnapshot(network: n)
         if let src = source {
             if !leverages.isEmpty, let o = try? await src.odds(leverages: leverages) { s.odds = o }
@@ -169,7 +170,8 @@ enum SignalFeed {
     static var settings: SignalSettings { SignalStore(suite: WidgetEnv.value("XAppGroup")).activeSettings() }
 
     static func stocks() async -> StocksMood? {
-        let n = WidgetEnv.network, cache = WidgetEnv.cache, catalog = MockMarketProvider.catalog
+        let n = WidgetEnv.network, cache = WidgetEnv.cache, catalog = WidgetEnv.catalog
+        guard !n.isEmpty else { return nil }
         guard let c = WidgetEnv.client, let p = try? await c.prices() else { return cache.load(n).flatMap { StocksMood.of($0.quotes, catalog: catalog) } }
         var snap = WidgetFeed.snapshot(p, market: nil, charts: [:], network: n, at: Date())
         if let old = cache.load(n) { snap.market = old.market; snap.charts = old.charts; snap.pulse = old.pulse }
@@ -236,7 +238,7 @@ struct StocksEntry: TimelineEntry {
 struct StocksTimeline: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> StocksEntry { StocksEntry(date: Date(), mood: nil, moves: false) }
     func snapshot(for c: StocksWidgetIntent, in context: Context) async -> StocksEntry {
-        StocksEntry(date: Date(), mood: WidgetEnv.cache.load(WidgetEnv.network).flatMap { StocksMood.of($0.quotes, catalog: MockMarketProvider.catalog) }, moves: c.detail == .moves)
+        StocksEntry(date: Date(), mood: WidgetEnv.cache.load(WidgetEnv.network).flatMap { StocksMood.of($0.quotes, catalog: WidgetEnv.catalog) }, moves: c.detail == .moves)
     }
     func timeline(for c: StocksWidgetIntent, in context: Context) async -> Timeline<StocksEntry> {
         let m = await SignalFeed.stocks()

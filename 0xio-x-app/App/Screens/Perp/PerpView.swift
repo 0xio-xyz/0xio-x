@@ -64,7 +64,7 @@ struct PerpView: View {
     var digits: Int { Format.priceDigits(mark) }
     var orderType: OrderType { jupiter != nil ? .market : type }
     var action: MoneyAction { .perp(symbol: symbol, side: side, notional: notional, leverage: leverage, type: orderType, limit: orderType == .limit ? entryPrice : nil) }
-    var maxLeverage: Double { jupiter != nil ? model.perps.jupiter.maxLeverage(symbol) : velocity.map(VMath.maxLeverage) ?? asset?.maxLeverage ?? 10 }
+    var maxLeverage: Double? { jupiter != nil ? model.perps.jupiter.maxLeverage(symbol) : velocity.map(VMath.maxLeverage) ?? asset?.maxLeverage }
 
     struct QuoteKey: Equatable {
         let velocity: VelocityIntent?
@@ -132,10 +132,14 @@ struct PerpView: View {
                                 VelocityBookView(market: m, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
                             } else if jupiter != nil {
                                 JupiterMarketPanel(symbol: symbol, narrow: rightW < 150)
-                            } else {
+                            } else if AppConfig.mockData {
+                                #if DEBUG
                                 PerpBookP1(symbol: symbol, narrow: rightW < 150) { p in type = .limit; limitText = AmountInput.floor(p, decimals: digits) }
                                 FundingP1(symbol: symbol, width: rightW, narrow: rightW < 150).padding(.top, 14)
                                 DataCredit().padding(.horizontal, 4).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                                #endif
+                            } else {
+                                PerpBookEmpty(symbol: symbol, narrow: rightW < 150)
                             }
                         }
                         .frame(width: rightW)
@@ -176,7 +180,7 @@ struct PerpView: View {
         .sheet(isPresented: $marketPick) {
             PerpMarketPick(selected: symbol) { a in
                 symbol = a.symbol; sizeText = ""; limitText = ""
-                leverage = min(leverage, model.perps.market(a.symbol).map(VMath.maxLeverage) ?? a.maxLeverage)
+                if let m = model.perps.market(a.symbol).map(VMath.maxLeverage) ?? a.maxLeverage { leverage = min(leverage, m) }
             }
             .presentationDetents([.height(PerpMarketPick.height(model.catalog?.assets.count ?? 0))])
             .presentationDragIndicator(.hidden).presentationCornerRadius(38).presentationBackground(X.sheet)
@@ -190,10 +194,10 @@ struct PerpView: View {
                 .presentationBackground(X.sheet)
         }
         .onAppear {
-            leverage = min(leverage, maxLeverage)
+            if let m = maxLeverage { leverage = min(leverage, m) }
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of: "-XLev"), i + 1 < args.count, let v = Double(args[i + 1]) { leverage = min(v, maxLeverage) }
+            if let i = args.firstIndex(of: "-XLev"), i + 1 < args.count, let v = Double(args[i + 1]) { leverage = min(v, maxLeverage ?? v) }
             if args.contains("-XShort") { side = .short }
             if let i = args.firstIndex(of: "-XSize"), i + 1 < args.count { sizeText = args[i + 1] }
             if let i = args.firstIndex(of: "-XLimit"), i + 1 < args.count { type = .limit; limitText = args[i + 1] }
@@ -229,7 +233,7 @@ struct PerpView: View {
         }
         .task(id: quoteKey) { await requote(quoteKey) }
         .onChange(of: live) { _, on in
-            if on { leverage = min(leverage, maxLeverage) }
+            if on, let m = maxLeverage { leverage = min(leverage, m) }
         }
     }
 
@@ -245,9 +249,9 @@ struct PerpView: View {
             return out
         }
         guard AppConfig.mockData else { return out }
-        if let p = model.perpPortfolio.positions.first(where: { $0.symbol == symbol }), let a = asset {
+        if let p = model.perpPortfolio.positions.first(where: { $0.symbol == symbol }), let mm = asset?.maintenance {
             out.append(ChartLevel(kind: .entry, name: "Entry", price: p.entry))
-            if let l = PerpMath.liquidation(side: p.side, size: p.size, entry: p.entry, margin: p.margin + p.funding, maintenance: a.maintenance) {
+            if let l = PerpMath.liquidation(side: p.side, size: p.size, entry: p.entry, margin: p.margin + p.funding, maintenance: mm) {
                 out.append(ChartLevel(kind: .liquidation, name: "Liq", price: l))
             }
         }
@@ -295,16 +299,19 @@ struct PerpView: View {
     @ViewBuilder var statsRow: some View {
         let o = model.perps.oracle(symbol)
         let idx = o ?? mark * (1 + (params?.indexBps ?? 0) / 10000)
-        let f = velocity.map { $0.fundingRate(price: Int64(((o ?? mark) * 1e6).rounded())) } ?? model.feed?.funding[symbol]?.last ?? params?.funding ?? 0
-        let next = "\(velocity.map { Int(($0.nextFunding(at: Int64(model.now.timeIntervalSince1970)) + 59) / 60) } ?? params?.nextFundingMinutes ?? 0)m"
+        let f = velocity.map { $0.fundingRate(price: Int64(((o ?? mark) * 1e6).rounded())) } ?? model.feed?.funding[symbol]?.last ?? params?.funding
+        let nextMinutes = velocity.map { Int(($0.nextFunding(at: Int64(model.now.timeIntervalSince1970)) + 59) / 60) } ?? params?.nextFundingMinutes
         Group {
             if jupiter != nil {
                 HStack(spacing: 14) { stat("Index", Format.price(mark)); stat("Borrow 1h", Format.funding(model.perps.jupiter.borrowRate(symbol))) }
-            } else {
+            } else if let f, let nextMinutes {
+                let next = "\(nextMinutes)m"
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) { stat("Index", Format.price(idx)); stat("Funding 1h", Format.funding(f)); stat("Next", next) }
                     HStack(spacing: 10) { stat("Index", Format.price(idx)); stat("Funding", Format.funding(f)) }
                 }
+            } else {
+                stat("Index", Format.price(idx))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,7 +364,7 @@ struct PerpView: View {
                         let cash = max(0, model.perps.free + model.perps.wallet), rate = 0.0015
                         sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage) * 0.98, decimals: 2)
                     } else {
-                        let cash = model.perpPortfolio.cash, rate = model.catalog?.fees.perpTaker ?? 0
+                        let cash = model.perpPortfolio.cash, rate = model.catalog?.fees?.perpTaker ?? 0
                         sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage), decimals: 2)
                     }
                 } label: {
@@ -424,7 +431,7 @@ struct PerpView: View {
                 } else {
                     row(live && (review?.deposit ?? 0) > 0 ? "From wallet" : "Margin", live && (review?.deposit ?? 0) > 0 ? Format.usd(Double(review?.deposit ?? 0) / 1e6) : Format.usd(notional / leverage))
                 }
-                row("Fee", Format.usd(fee))
+                row("Fee", live || q != nil ? Format.usd(fee) : "None")
                 if live { row(quote + " in wallet", Format.usd(jupiter != nil ? model.perps.jupiter.wallet : model.perps.wallet)) }
             }
             .padding(.horizontal, 2)
@@ -464,7 +471,7 @@ struct PerpView: View {
     }
 
     @ViewBuilder var panelView: some View {
-        if live {
+        if live || !AppConfig.mockData {
             PerpPanelPT1(panel: $panel)
         } else {
             PSeg(items: [("pos", "Positions"), ("ord", "Orders"), ("his", "History")], selection: $panel, font: .x(.value))
@@ -667,6 +674,40 @@ struct QuadRow: View {
     func dot(_ on: Bool) -> some View { RoundedRectangle(cornerRadius: 1).fill(on ? color : X.off).frame(width: 3, height: 3) }
 }
 
+struct PerpBookEmpty: View {
+    let symbol: String
+    let narrow: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let mark = model.prices[symbol]
+        VStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { _ in row }
+            HStack {
+                Rolling(text: mark > 0 ? Format.group(mark, digits: Format.priceDigits(mark)) : " ", font: .x(.value), tick: mark).minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 26)
+            .well(8)
+            ForEach(0..<7, id: \.self) { _ in row }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Order book unavailable")
+    }
+
+    var row: some View {
+        HStack(spacing: narrow ? 4 : 6) {
+            Color.clear.frame(width: narrow ? 46 : 60, height: 1)
+            QuadRow(lit: 0, quads: 4, color: X.off)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 18)
+    }
+}
+
+#if DEBUG
 struct PerpBookP1: View {
     let symbol: String
     let narrow: Bool
@@ -747,6 +788,7 @@ struct FundingP1: View {
         .accessibilityElement(children: .combine)
     }
 }
+#endif
 
 struct LeverageBarP1: View {
     let symbol: String
@@ -758,9 +800,9 @@ struct LeverageBarP1: View {
 
     var body: some View {
         let a = model.catalog?.asset(symbol), pp = model.catalog?.perps[symbol]
-        let minL = pp?.minLeverage ?? 1, maxL = maxOverride ?? a?.maxLeverage ?? 10, step = pp?.leverageStep ?? 0.1
+        let minL = pp?.minLeverage ?? 1, maxL = maxOverride ?? a?.maxLeverage ?? minL, step = pp?.leverageStep ?? 0.1
         let n = PerpMath.leverageFill(leverage, min: minL, max: maxL, units: quads * 4)
-        DotBar(label: "Leverage", value: Format.leverage(leverage), fraction: Double(n) / Double(quads * 4),
+        DotBar(label: "Leverage", value: Format.leverage(min(leverage, maxL)), fraction: Double(n) / Double(quads * 4),
                color: side == .long ? X.upDot : X.downDot, quads: quads,
                ends: (Format.leverageShort(minL), Format.leverageShort(maxL))) { f in
             let l = PerpMath.leverage(at: f, min: minL, max: maxL, step: step)
@@ -778,10 +820,10 @@ struct PerpAccountTile: View {
     var body: some View {
         let p = model.perpPortfolio, px = model.prices
         let worst = p.positions.compactMap { pos -> (Double, Double)? in
-            guard let a = model.catalog?.asset(pos.symbol) else { return nil }
+            guard let mm = model.catalog?.asset(pos.symbol)?.maintenance else { return nil }
             let mark = px[pos.symbol], pnl = PerpMath.pnl(side: pos.side, size: pos.size, entry: pos.entry, mark: mark)
-            let ratio = PerpMath.marginRatio(size: pos.size, mark: mark, equity: pos.margin + pos.funding + pnl, maintenance: a.maintenance)
-            let liq = PerpMath.liquidation(side: pos.side, size: pos.size, entry: pos.entry, margin: pos.margin + pos.funding, maintenance: a.maintenance)
+            let ratio = PerpMath.marginRatio(size: pos.size, mark: mark, equity: pos.margin + pos.funding + pnl, maintenance: mm)
+            let liq = PerpMath.liquidation(side: pos.side, size: pos.size, entry: pos.entry, margin: pos.margin + pos.funding, maintenance: mm)
             return (ratio, PerpMath.distance(side: pos.side, mark: mark, liquidation: liq))
         }.max { $0.0 < $1.0 }
         let used = p.positions.reduce(0) { $0 + $1.margin }
@@ -832,10 +874,10 @@ struct PerpPositionCard: View {
     var jupiter: JupiterPosition? { quote == nil ? nil : model.perps.jupiter.position(position.id) }
 
     var body: some View {
-        let a = model.catalog?.asset(position.symbol), mark = quote?.mark ?? model.prices[position.symbol], mmr = a?.maintenance ?? 0.05
+        let a = model.catalog?.asset(position.symbol), mark = quote?.mark ?? model.prices[position.symbol], mmr = a?.maintenance
         let pnl = quote?.pnl ?? PerpMath.pnl(side: position.side, size: position.size, entry: position.entry, mark: mark)
-        let liq = quote.map(\.liquidation) ?? PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: mmr)
-        let ratio = min(1, max(0, quote?.marginRatio ?? PerpMath.marginRatio(size: position.size, mark: mark, equity: position.margin + position.funding + pnl, maintenance: mmr)))
+        let liq = quote.map(\.liquidation) ?? mmr.flatMap { PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: $0) }
+        let ratio = min(1, max(0, quote?.marginRatio ?? mmr.map { PerpMath.marginRatio(size: position.size, mark: mark, equity: position.margin + position.funding + pnl, maintenance: $0) } ?? 0))
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: position.symbol, size: 28)

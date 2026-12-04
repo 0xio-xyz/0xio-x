@@ -44,6 +44,7 @@ public struct UnavailableLending: LendingDataSource {
     public func history(_ symbol: String, for scope: Scope) async throws -> RateHistory { throw ProviderError.unavailable }
 }
 
+#if DEBUG
 public struct MockLending: LendingDataSource {
     public init() {}
 
@@ -84,6 +85,7 @@ public struct MockLending: LendingDataSource {
         return out
     }
 }
+#endif
 
 public enum LendMath {
     static func px(_ s: String, _ prices: Prices, _ c: Catalog) -> Double { c.isStable(s) ? 1 : prices[s] }

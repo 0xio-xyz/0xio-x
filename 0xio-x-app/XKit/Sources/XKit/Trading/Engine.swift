@@ -2,6 +2,7 @@ import Foundation
 
 public enum EngineError: Error, Equatable { case refused(Check), unavailable }
 
+#if DEBUG
 public enum MockLedger {
     public static func apply(_ a: MoneyAction, to p0: Portfolio, quotes q: Quotes, id: String) throws -> Portfolio {
         let c = q.check(a)
@@ -12,7 +13,7 @@ public enum MockLedger {
         switch a {
         case let .spot(s, side, usd):
             let qty = q.spotQuantity(symbol: s, usd: usd)
-            if side == .buy { p.cash -= usd; p.holdings[s, default: 0] += qty } else { p.holdings[s, default: 0] -= qty; p.cash += usd - usd * q.catalog.fees.spot }
+            if side == .buy { p.cash -= usd; p.holdings[s, default: 0] += qty } else { p.holdings[s, default: 0] -= qty; p.cash += usd - usd * (q.catalog.fees?.spot ?? 0) }
         case let .perp(s, side, n, lev, type, limit):
             let fee = q.perpFee(notional: n, type: type)
             if type == .limit, let l = limit {
@@ -27,7 +28,7 @@ public enum MockLedger {
         case let .closePosition(pid):
             guard let i = p.positions.firstIndex(where: { $0.id == pid }) else { break }
             let x = p.positions[i], mark = prices[x.symbol]
-            let pnl = PerpMath.pnl(side: x.side, size: x.size, entry: x.entry, mark: mark), fee = x.size * mark * q.catalog.fees.perpTaker
+            let pnl = PerpMath.pnl(side: x.side, size: x.size, entry: x.entry, mark: mark), fee = x.size * mark * (q.catalog.fees?.perpTaker ?? 0)
             p.cash += max(0, x.margin + x.funding + pnl - fee)
             p.positions.remove(at: i)
             p.fills.insert(Fill(id: id, symbol: x.symbol, side: x.side, kind: .close, size: x.size, price: mark, fee: fee, pnl: pnl, hoursAgo: 0), at: 0)
@@ -57,7 +58,7 @@ public enum MockLedger {
             p.cash -= v
         case let .cash(code, v, _, toPrivate):
             guard let f = q.catalog.fiat(code) else { break }
-            let got = (v - v * q.catalog.fees.ramp) / f.perUSDC
+            let got = (v - v * (q.catalog.fees?.ramp ?? 0)) / f.perUSDC
             if toPrivate {
                 p.privateBalances["USDC", default: 0] += got
                 p.privateHistory.insert(PrivateEntry(id: id, kind: .madePrivate, symbol: "USDC", amount: got, counterparty: "", when: "Now"), at: 0)
@@ -88,6 +89,7 @@ public enum MockLedger {
         return p
     }
 }
+#endif
 
 public enum AmountInput {
     public static func press(_ key: String, to a: String, maxDecimals: Int, allowDot: Bool = true, maxDigits: Int = 10) -> String {

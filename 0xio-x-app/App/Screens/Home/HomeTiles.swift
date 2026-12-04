@@ -46,7 +46,7 @@ enum TileValues {
             let p = m.perps?.value
             return TileValue(label: t.name, value: p.map { short($0.openInterest) } ?? " ", fraction: p?.openInterestChange.map { 0.5 + $0 * 5 } ?? 0.5, ready: p != nil)
         case .risk:
-            let r = model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health) }
+            let r = model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health, quotes: model.perps.quotes) }
             return TileValue(label: t.name, value: r.map { String($0.score) } ?? " ", color: X.accent, fraction: Double(r?.score ?? 0) / 100, lit: X.accent, ready: r != nil)
         }
     }

@@ -163,6 +163,7 @@ public struct UnavailablePrediction: PredictionDataSource {
     public func markets(for scope: Scope) async throws -> [PredictMarket] { throw ProviderError.unavailable }
 }
 
+#if DEBUG
 public struct MockPrediction: PredictionDataSource {
     let now: @Sendable () -> Date
     public init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
@@ -206,3 +207,4 @@ public struct MockPrediction: PredictionDataSource {
 
     public func markets(for scope: Scope) async throws -> [PredictMarket] { Self.markets(at: now()) }
 }
+#endif

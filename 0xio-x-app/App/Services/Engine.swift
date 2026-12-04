@@ -11,7 +11,7 @@ struct UnavailableEngine: TradeEngine {
     }
 }
 
-#if MOCK
+#if MOCK && targetEnvironment(simulator)
 struct MockEngine: TradeEngine {
     func submit(_ action: MoneyAction, quotes: Quotes, step: @MainActor @Sendable (Int) -> Void) async throws -> Portfolio {
         let id = UUID().uuidString

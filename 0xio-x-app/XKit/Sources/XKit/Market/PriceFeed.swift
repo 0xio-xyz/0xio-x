@@ -22,7 +22,7 @@ public struct PriceFeed: Sendable {
     public private(set) var funding: [String: [Double]]
     public private(set) var tick = 0
     public private(set) var ticked: Set<String> = []
-    let params: FeedParams
+    let params: FeedParams?
     let assets: [Asset]
     var rng: Mulberry32
 
@@ -34,11 +34,14 @@ public struct PriceFeed: Sendable {
         for a in catalog.assets {
             p[a.symbol] = a.price
             o[a.symbol] = a.price / (1 + a.dayChange)
+            #if DEBUG
+            guard catalog.feed != nil else { continue }
             s[a.symbol] = Self.makeSeries(a, length: Self.seriesLength)
             var byTf: [Timeframe: [Candle]] = [:]
             for tf in Timeframe.allCases { byTf[tf] = Self.makeCandles(a, tf: tf, count: Self.candleCount) }
             cs[a.symbol] = byTf
-            if let pp = catalog.perps[a.symbol] { fh[a.symbol] = Self.makeFunding(pp, seed: a.seed, hours: 40) }
+            if let pp = catalog.perps[a.symbol] { fh[a.symbol] = Self.makeFunding(pp, seed: a.seed ?? 1, hours: 40) }
+            #endif
         }
         prices = p; opens = o; series = s; candles = cs; funding = fh
     }
@@ -50,17 +53,18 @@ public struct PriceFeed: Sendable {
         return p / o - 1
     }
 
+    #if DEBUG
     static func makeSeries(_ a: Asset, length n: Int) -> [Double] {
-        var r = Mulberry32(seed: a.seed * 31 + 7)
+        var r = Mulberry32(seed: (a.seed ?? 1) * 31 + 7)
         var x = [0.0]
-        for i in 1..<n { x.append(x[i - 1] * 0.94 + (r.next() - 0.5) * 2 * a.volatility) }
+        for i in 1..<n { x.append(x[i - 1] * 0.94 + (r.next() - 0.5) * 2 * (a.volatility ?? 0)) }
         let drift = log(1 + a.dayChange)
         return x.enumerated().map { i, v in a.price * exp(v - x[n - 1] - drift * (1 - Double(i) / Double(n - 1))) }
     }
 
     static func makeCandles(_ a: Asset, tf: Timeframe, count n: Int) -> [Candle] {
-        var r = Mulberry32(seed: a.seed * 131 + tf.rawValue.count * 17 + Int(tf.scale * 10))
-        let sig = a.volatility * tf.scale
+        var r = Mulberry32(seed: (a.seed ?? 1) * 131 + tf.rawValue.count * 17 + Int(tf.scale * 10))
+        let sig = (a.volatility ?? 0) * tf.scale
         var dev = 0.0, closes: [Double] = []
         for _ in 0..<n { dev = dev * 0.9 + r.gauss() * sig; closes.append(dev) }
         let shift = closes[n - 1]
@@ -85,6 +89,7 @@ public struct PriceFeed: Sendable {
         out[hours - 1] = p.funding
         return out
     }
+    #endif
 
     public mutating func apply(_ quotes: [String: LiveQuote]) {
         tick += 1
@@ -123,13 +128,15 @@ public struct PriceFeed: Sendable {
         candles[symbol, default: [:]][range.timeframe] = cs
     }
 
+    #if DEBUG
     public mutating func step() -> Int {
+        guard let params else { return 1500 }
         tick += 1
         var hit: Set<String> = []
         for a in assets {
             guard rng.next() < 0.6 else { continue }
             let old = prices[a.symbol] ?? a.price
-            let p = max(0.0001, old * (1 + rng.gauss() * a.volatility * params.move))
+            let p = max(0.0001, old * (1 + rng.gauss() * (a.volatility ?? 0) * params.move))
             prices[a.symbol] = p
             hit.insert(a.symbol)
             if var s = series[a.symbol] {
@@ -155,6 +162,7 @@ public struct PriceFeed: Sendable {
         ticked = hit
         return params.minMs + Int(rng.next() * Double(params.maxMs - params.minMs))
     }
+    #endif
 }
 
 public struct BookLevel: Sendable, Equatable {
@@ -168,6 +176,7 @@ public struct Book: Sendable, Equatable {
     public let maxSize: Double
     public let spread: Double
 
+    #if DEBUG
     public static func make(mark: Double, step relative: Double, base: Double, seed: Int, tick: Int, rows: Int) -> Book {
         let st = max(mark * relative, 1e-9)
         var b0 = Mulberry32(seed: seed * 7), j = Mulberry32(seed: seed * 1000 + tick)
@@ -183,4 +192,5 @@ public struct Book: Sendable, Equatable {
         let mx = max(asks.map(\.size).max() ?? 1, bids.map(\.size).max() ?? 1)
         return Book(asks: asks.reversed(), bids: bids, maxSize: mx, spread: (a0 - bb) * st)
     }
+    #endif
 }

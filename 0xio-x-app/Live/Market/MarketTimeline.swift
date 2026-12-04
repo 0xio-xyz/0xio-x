@@ -10,7 +10,8 @@ enum WidgetEnv {
 
     static var cache: WidgetCache { WidgetCache(suite: value("XAppGroup")) }
     static var client: PricesClient? { PricesClient(value("XPricesURL")) }
-    static var network: String { MockMarketProvider.catalog.network.id }
+    static var network: String { cache.network ?? "" }
+    static var catalog: Catalog? { cache.catalog(network) }
 }
 
 struct AssetEntity: AppEntity {
@@ -22,8 +23,7 @@ struct AssetEntity: AppEntity {
 
 struct AssetQuery: EntityQuery {
     func symbols() -> [String] {
-        let cached = WidgetEnv.cache.load(WidgetEnv.network)?.symbols ?? []
-        return cached.isEmpty ? MockMarketProvider.catalog.assets.map(\.symbol) : cached
+        WidgetEnv.catalog?.assets.map(\.symbol) ?? WidgetEnv.cache.load(WidgetEnv.network)?.symbols ?? []
     }
     func entities(for identifiers: [String]) async throws -> [AssetEntity] { identifiers.filter(symbols().contains).map(AssetEntity.init) }
     func suggestedEntities() async throws -> [AssetEntity] { symbols().map(AssetEntity.init) }
@@ -52,7 +52,7 @@ struct MarketTimeline: AppIntentTimelineProvider {
     func timeline(for configuration: FollowAssetIntent, in context: Context) async -> Timeline<MarketEntry> {
         let symbol = configuration.asset?.id ?? "SOL", now = Date()
         var snap = WidgetEnv.cache.load(WidgetEnv.network)
-        if let c = WidgetEnv.client { snap = await WidgetFeed.load(c, network: WidgetEnv.network, follow: [symbol], cache: WidgetEnv.cache, now: now) ?? snap }
+        if !WidgetEnv.network.isEmpty, let c = WidgetEnv.client { snap = await WidgetFeed.load(c, network: WidgetEnv.network, follow: [symbol], cache: WidgetEnv.cache, now: now) ?? snap }
         return Timeline(entries: [MarketEntry(date: now, symbol: symbol, snapshot: snap)], policy: .after(now.addingTimeInterval(SignalFeed.every)))
     }
 }

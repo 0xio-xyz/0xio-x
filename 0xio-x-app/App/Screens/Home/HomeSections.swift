@@ -86,8 +86,9 @@ struct PositionList: View {
     var lines: [PositionLine] {
         guard let c = model.catalog else { return [] }
         return model.plainPortfolio.positions.compactMap { p in
-            let mark = model.prices[p.symbol]
-            guard let r = LiveRisk.of(p, mark: mark, maintenance: c.asset(p.symbol)?.maintenance ?? 0.05) else { return nil }
+            let q = model.perps.quotes[p.id], mark = q?.mark ?? model.prices[p.symbol]
+            guard let r = q.flatMap({ q in q.liquidation.map { LiveRisk(title: LiveRisk.title(symbol: p.symbol, side: p.side, leverage: p.leverage), mark: q.mark, liquidation: $0, entry: p.entry, distance: PerpMath.distance(side: p.side, mark: q.mark, liquidation: $0)) } })
+                    ?? c.asset(p.symbol)?.maintenance.flatMap({ LiveRisk.of(p, mark: mark, maintenance: $0) }) else { return nil }
             let o = model.withOdds(p, r)
             return PositionLine(position: p, odds: o.odds, level: OddsLevel(o.level), distance: r.distance, pnl: PerpMath.pnl(side: p.side, size: p.size, entry: p.entry, mark: mark))
         }

@@ -19,6 +19,7 @@ public struct UnavailableProvider: MarketProvider {
     public func history(for scope: Scope, range: HistoryRange) async throws -> [Double] { throw ProviderError.unavailable }
 }
 
+#if DEBUG
 public struct MockMarketProvider: MarketProvider {
     public init() {}
 
@@ -105,3 +106,4 @@ public struct MockMarketProvider: MarketProvider {
         predictions: MockPrediction.positions
     )
 }
+#endif

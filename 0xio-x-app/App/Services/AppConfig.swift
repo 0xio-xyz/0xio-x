@@ -39,6 +39,13 @@ enum AppConfig {
         return u
     }
 
+    static var network: Network? {
+        let n = solanaNetwork
+        return networks.contains(n) ? Network(id: "solana-" + n, name: PredictNetwork.label(n)) : nil
+    }
+
+    static var liveCatalog: LiveCatalog? { network.map { LiveCatalog(network: $0) } }
+
     static func scopeNetwork(_ c: Catalog) -> String {
         #if DEBUG
         let n = solanaNetwork
@@ -52,7 +59,7 @@ enum AppConfig {
     static var swap: SwapEndpoint? { SwapEndpoint(value("XSwapURL")) }
 
     static func predictSource() -> (any PredictChainSource)? {
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-XPredictMock") { return MockPredictChain() }
         #endif
         return predict.map { PredictLiveSource(endpoint: $0, store: PredictConfigStore(suite: "")) }
@@ -97,13 +104,9 @@ enum AppConfig {
     static var waitlist: WaitlistClient? { WaitlistClient(value("XWaitlistURL")) }
 
     static func makeInvites(mock: Bool) -> (any InviteService)? {
-        if mock {
-            #if DEBUG
-            return MockInvites(joined: ProcessInfo.processInfo.arguments.contains("-XInvited"))
-            #else
-            return MockInvites()
-            #endif
-        }
+        #if DEBUG && targetEnvironment(simulator)
+        if mock { return MockInvites(joined: ProcessInfo.processInfo.arguments.contains("-XInvited")) }
+        #endif
         return InvitesClient(value("XInvitesURL"))
     }
 
@@ -117,18 +120,18 @@ enum AppConfig {
 
     static func makeAuth() -> any AuthService {
         let id = privyAppID, client = privyClientID
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-XMockAuth") {
             print("0xio X: mock sign in (forced)")
             return MockAuthService(newUser: ProcessInfo.processInfo.arguments.contains("-XNewUser"))
         }
         #endif
         guard !id.isEmpty, !client.isEmpty else {
-            #if DEBUG
+            #if DEBUG && targetEnvironment(simulator)
             print("0xio X: Privy app id or app client id missing, using mock sign in")
             return MockAuthService(newUser: ProcessInfo.processInfo.arguments.contains("-XNewUser"))
             #else
-            return MockAuthService()
+            return UnavailableAuthService()
             #endif
         }
         return PrivyAuthService(appID: id, clientID: client, urlScheme: urlScheme, relyingParty: passkeyDomain)

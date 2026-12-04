@@ -325,7 +325,7 @@ public struct LiveRisk: Codable, Hashable, Sendable {
                 return q.liquidation.map { (x, LiveRisk(title: title(symbol: x.symbol, side: x.side, leverage: x.leverage), mark: q.mark, liquidation: $0, entry: x.entry,
                                                         distance: PerpMath.distance(side: x.side, mark: q.mark, liquidation: $0))) }
             }
-            return of(x, mark: prices[x.symbol], maintenance: c.asset(x.symbol)?.maintenance ?? 0.05).map { (x, $0) }
+            return c.asset(x.symbol)?.maintenance.flatMap { of(x, mark: prices[x.symbol], maintenance: $0) }.map { (x, $0) }
         }
         .min { $0.1.distance < $1.1.distance }
     }

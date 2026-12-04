@@ -86,9 +86,9 @@ struct PositionCard: View {
     @State private var grown = false
 
     var body: some View {
-        let mark = model.prices[position.symbol], mmr = model.catalog?.asset(position.symbol)?.maintenance ?? 0.05
+        let q = model.perps.quotes[position.id], mark = q?.mark ?? model.prices[position.symbol]
         let pnl = PerpMath.pnl(side: position.side, size: position.size, entry: position.entry, mark: mark)
-        let liq = PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: mmr)
+        let liq = q.map(\.liquidation) ?? model.catalog?.asset(position.symbol)?.maintenance.flatMap { PerpMath.liquidation(side: position.side, size: position.size, entry: position.entry, margin: position.margin + position.funding, maintenance: $0) }
         let dist = PerpMath.distance(side: position.side, mark: mark, liquidation: liq)
         Button { model.openPerp(position.symbol) } label: {
             VStack(alignment: .leading, spacing: 12) {

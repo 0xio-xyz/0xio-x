@@ -214,7 +214,7 @@ struct TilePage: View {
         let ch: String = model.signals.crowding?.assets[k]?.oiChange24hPct.map { SheetNum.signed($0, 2) + "%" } ?? " "
         return [.text(k), .text(SheetNum.big(perps[k]?.openInterest ?? 0)), .text(ch), .text(perps[k]?.venues.map(String.init) ?? " ")]
     }
-    var risk: RiskScore? { model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health) } }
+    var risk: RiskScore? { model.catalog.map { RiskScore.of(model.plainPortfolio, prices: model.prices, catalog: $0, borrowHealth: model.lend.position.health, quotes: model.perps.quotes) } }
 
     var page: SheetPageModel {
         let g = SheetNum.g, sp = SheetNum.signed

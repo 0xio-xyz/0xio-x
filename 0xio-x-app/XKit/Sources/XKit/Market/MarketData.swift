@@ -93,6 +93,7 @@ public struct PublicMarketData: MarketDataSource {
     public func perps() async throws -> Reading<PerpStats> { throw MarketDataError.unavailable }
 }
 
+#if DEBUG
 public struct PreviewMarketData: MarketDataSource {
     let base: any MarketDataSource
     public var isPreview: Bool { true }
@@ -104,6 +105,7 @@ public struct PreviewMarketData: MarketDataSource {
                                  openInterest: 2_410_000, openInterestChange: 0.062), at: Date(), label: "Preview")
     }
 }
+#endif
 
 public struct RiskScore: Equatable, Sendable {
     public struct Driver: Equatable, Sendable { public let label: String; public let fraction: Double; public let value: String }
@@ -112,11 +114,13 @@ public struct RiskScore: Equatable, Sendable {
 
     public static let weights: [Double] = [25, 35, 25, 15]
 
-    public static func of(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = [], borrowHealth: Double? = nil) -> RiskScore {
+    public static func of(_ p: Portfolio, prices: Prices, catalog c: Catalog, lend: [LendMarket] = [], borrowHealth: Double? = nil, quotes: [String: PositionQuote] = [:]) -> RiskScore {
         let ps = p.positions.filter { $0.size > 0 }
         let lev = ps.isEmpty ? 0 : ps.reduce(0) { $0 + $1.leverage } / Double(ps.count)
         let dmin = ps.map { x in
-            PerpMath.distance(side: x.side, mark: prices[x.symbol], liquidation: PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: c.asset(x.symbol)?.maintenance ?? 0.05))
+            if let q = quotes[x.id] { return PerpMath.distance(side: x.side, mark: q.mark, liquidation: q.liquidation) }
+            let l = c.asset(x.symbol)?.maintenance.flatMap { PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding, maintenance: $0) }
+            return PerpMath.distance(side: x.side, mark: prices[x.symbol], liquidation: l)
         }.min() ?? 1
         let h = borrowHealth ?? LendMath.health(p, prices, c, lend)
         let vals = p.holdings.filter { $0.value > 0 }.map { $0.value * prices[$0.key] }, hv = vals.reduce(0, +)

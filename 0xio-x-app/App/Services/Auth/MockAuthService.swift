@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import XKit
 
@@ -45,13 +46,8 @@ struct MockAuthService: AuthService {
 
     func accessToken() async throws -> String { "mock" }
 
-    func signSolana(_ tx: [UInt8], address: String) async throws -> [UInt8] {
-        #if DEBUG
-        return tx
-        #else
-        throw AuthError.notSetUp
-        #endif
-    }
+    func signSolana(_ tx: [UInt8], address: String) async throws -> [UInt8] { tx }
 
     func logout() async {}
 }
+#endif

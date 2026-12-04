@@ -169,6 +169,7 @@ public struct InvitesClient: InviteService {
     }
 }
 
+#if DEBUG
 public actor MockInvites: InviteService {
     public static let inviter = InvitePerson(address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")
     static let codes: [String: InviteCheck] = ["K7MQ4RTX": .valid(inviter), "H3WP9CXD": .used, "R2VB6TNJ": .expired, "M8FQ3KZA": .revoked]
@@ -198,6 +199,7 @@ public actor MockInvites: InviteService {
     }
 
 }
+#endif
 
 public enum WaitlistResult: String, Sendable { case ok, duplicate, invalid, limited }
 

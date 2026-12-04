@@ -79,11 +79,7 @@ final class AppModel {
     var sheet: SheetRoute?
     var privateShown = false
     var lastAddedPosition: String?
-    #if MOCK
     var practice = AppConfig.mockData
-    #else
-    var practice = false
-    #endif
     var practicePortfolio: Portfolio = .empty
     var watchlist: [String] = []
     var lendMarkets: [LendMarket] = []
@@ -137,20 +133,11 @@ final class AppModel {
         live = LiveActivities(sink: sink)
         islands = SignalIslands(sink: sink)
         liveCenter = LiveCenter(sink: sink)
-        #if MOCK
-        let preview = PreviewMarketData(base: PublicMarketData())
-        if let live = provider as? LiveMarketProvider {
-            market = MarketBoard(source: LiveMarketData(base: preview, client: live.client))
-        } else {
-            market = MarketBoard(source: preview)
-        }
-        #else
-        if let live = provider as? LiveMarketProvider {
-            market = MarketBoard(source: LiveMarketData(base: PublicMarketData(), client: live.client))
-        } else {
-            market = MarketBoard(source: PublicMarketData())
-        }
+        var base: any MarketDataSource = PublicMarketData()
+        #if DEBUG && targetEnvironment(simulator)
+        if AppConfig.mockData { base = PreviewMarketData(base: base) }
         #endif
+        market = MarketBoard(source: (provider as? LiveMarketProvider).map { LiveMarketData(base: base, client: $0.client) } ?? base)
         signals.onPoll = { [weak self] s, e in self?.signalsPolled(s, e) }
         signals.onSettings = { [weak self] _, _ in self?.syncIslands([]) }
     }
@@ -171,8 +158,7 @@ final class AppModel {
     }
 
     func refreshInBackground() async {
-        guard let s = scope ?? signals.store.active() else { return }
-        let n = catalog?.network.id ?? MockMarketProvider.catalog.network.id
+        guard let s = scope ?? signals.store.active(), let n = catalog?.network.id ?? AppConfig.network?.id else { return }
         if alerts.scope != s { alerts.load(s) }
         await alerts.refreshPermission()
         if signals.scope != s { signals.bind(s, network: n) }
@@ -193,12 +179,14 @@ final class AppModel {
     }
 
     static func live() -> AppModel {
-        #if MOCK
-        AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: MockMarketProvider(), client: $0) } ?? MockMarketProvider(),
-                 lending: AppConfig.mockData ? MockLending() : UnavailableLending(), auth: AppConfig.makeAuth(), engine: MockEngine())
-        #else
-        AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: ReleaseMarketProvider(), client: $0) } ?? UnavailableProvider(), lending: UnavailableLending(), auth: AppConfig.makeAuth(), engine: UnavailableEngine())
+        #if MOCK && targetEnvironment(simulator)
+        if AppConfig.mockData {
+            return AppModel(provider: AppConfig.prices.map { LiveMarketProvider(base: MockMarketProvider(), client: $0) } ?? MockMarketProvider(),
+                            lending: MockLending(), auth: AppConfig.makeAuth(), engine: MockEngine())
+        }
         #endif
+        let provider: any MarketProvider = AppConfig.prices.flatMap { c in AppConfig.liveCatalog.map { LiveMarketProvider(base: ReleaseMarketProvider(), client: c, live: $0) } } ?? UnavailableProvider()
+        return AppModel(provider: provider, lending: UnavailableLending(), auth: AppConfig.makeAuth(), engine: UnavailableEngine())
     }
 
     var prices: Prices {
@@ -279,8 +267,8 @@ final class AppModel {
     var catalogKey: String { "catalog:" + AppConfig.solanaNetwork }
 
     func cachedCatalog() -> Catalog? {
-        guard chainSession else { return nil }
-        return UserDefaults.standard.data(forKey: catalogKey).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }
+        guard chainSession, let n = AppConfig.network else { return nil }
+        return UserDefaults.standard.data(forKey: catalogKey).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) }.flatMap { $0.network == n && !$0.assets.isEmpty ? $0 : nil }
     }
 
     var inviteNetwork: String { catalog.map(AppConfig.scopeNetwork) ?? "solana-" + AppConfig.solanaNetwork }
@@ -338,7 +326,10 @@ final class AppModel {
             let c = try await provider.catalog()
             catalog = c
             catalogFresh = true
-            if chainSession, let d = try? JSONEncoder().encode(c) { UserDefaults.standard.set(d, forKey: catalogKey) }
+            if chainSession, let d = try? JSONEncoder().encode(c) {
+                UserDefaults.standard.set(d, forKey: catalogKey)
+                WidgetCache(suite: AppConfig.value("XAppGroup")).save(c)
+            }
             if feed == nil { feed = PriceFeed(catalog: c) }
             catalogFailed = false
             runFeed()
@@ -374,10 +365,12 @@ final class AppModel {
                 var delay = 1500
                 if let live = self.provider as? LiveMarketProvider {
                     if self.online { await self.poll(live) }
-                } else if self.online, var f = self.feed {
+                } else if AppConfig.mockData, self.online, var f = self.feed {
+                    #if DEBUG
                     delay = f.step()
                     self.feed = f
                     self.watchRisk()
+                    #endif
                 }
                 self.liveCenter.tick(self)
                 try? await Task.sleep(for: .milliseconds(delay))
@@ -462,7 +455,7 @@ final class AppModel {
         spot.start(s)
         if saved == nil, let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
         Task { await syncInvites(u) }
-        #if MOCK
+        #if DEBUG && targetEnvironment(simulator)
         if !chainSession { runMockAlerts() }
         #endif
     }
@@ -559,7 +552,7 @@ final class AppModel {
         return PositionRegistration(scope: s, position: p.id, asset: p.symbol, side: p.side, leverage: p.leverage, entry: p.entry, liq: r.liquidation, notional: p.size * p.entry, title: r.title)
     }
 
-    #if MOCK
+    #if DEBUG && targetEnvironment(simulator)
     func mockEvents() -> [AlertEvent] {
         guard let c = catalog else { return [] }
         var out: [AlertEvent] = []
@@ -579,12 +572,7 @@ final class AppModel {
 
     func runMockAlerts() {
         mockAlertsTask?.cancel()
-        let every: Double
-        #if DEBUG
-        every = DebugGesture.value("-XAlerts") ?? 50
-        #else
-        every = 50
-        #endif
+        let every = DebugGesture.value("-XAlerts") ?? 50
         mockAlertsTask = Task { [weak self] in
             var i = 0
             while !Task.isCancelled {

@@ -117,15 +117,21 @@ public struct Quotes {
 
     public func spotQuantity(symbol: String, usd: Double) -> Double {
         let p = prices[symbol]
-        return p > 0 ? (usd - usd * catalog.fees.spot) / p : 0
+        return p > 0 ? (usd - usd * (fee(\.spot) ?? 0)) / p : 0
     }
 
-    public func perpFee(notional: Double, type: OrderType) -> Double { notional * (type == .market ? catalog.fees.perpTaker : catalog.fees.perpMaker) }
+    func fee(_ k: KeyPath<Fees, Double>) -> Double? { catalog.fees?[keyPath: k] }
+
+    func feeRow(_ label: String, _ v: Double?, _ text: (Double) -> String) -> [ReviewRow] { v.map { [ReviewRow(label, text($0))] } ?? [] }
+
+    var networkFee: [ReviewRow] { feeRow("Network fee", fee(\.networkSOL)) { Format.quantity($0, digits: 6) + " SOL" } }
+
+    public func perpFee(notional: Double, type: OrderType) -> Double { notional * ((type == .market ? fee(\.perpTaker) : fee(\.perpMaker)) ?? 0) }
 
     public func perpLiquidation(symbol: String, side: Side, notional: Double, leverage: Double, price: Double) -> Double? {
-        guard let a = catalog.asset(symbol), price > 0, leverage > 0 else { return nil }
+        guard let m = catalog.asset(symbol)?.maintenance, price > 0, leverage > 0 else { return nil }
         let size = notional / price
-        return PerpMath.liquidation(side: side, size: size, entry: price, margin: notional / leverage, maintenance: a.maintenance)
+        return PerpMath.liquidation(side: side, size: size, entry: price, margin: notional / leverage, maintenance: m)
     }
 
     public func check(_ a: MoneyAction) -> Check {
@@ -193,12 +199,12 @@ public struct Quotes {
         switch a {
         case let .spot(s, side, usd):
             let q = spotQuantity(symbol: s, usd: usd), d = catalog.asset(s)?.quantityDigits ?? 4
-            let fee = usd * catalog.fees.spot
+            let fee = usd * (self.fee(\.spot) ?? 0)
             let rows = side == .buy
                 ? [ReviewRow("You pay", Format.usd(usd) + " USDC"), ReviewRow("You get", Format.quantity(q, digits: d) + " " + s)]
                 : [ReviewRow("You sell", Format.quantity(q, digits: d) + " " + s), ReviewRow("You get", Format.usd(usd - fee) + " USDC")]
             return Review(title: (side == .buy ? "Buy " : "Sell ") + s, verb: side == .buy ? "Buy" : "Sell",
-                          rows: rows + [ReviewRow("Price", Format.price(prices[s])), ReviewRow("Fee", Format.usd(fee)), ReviewRow("Network", net)],
+                          rows: rows + [ReviewRow("Price", Format.price(prices[s]))] + feeRow("Fee", self.fee(\.spot).map { usd * $0 }) { Format.usd($0) } + [ReviewRow("Network", net)],
                           onChain: [], steps: ["Signing", "Sending", "Confirming"], done: side == .buy ? "Bought" : "Sold", subtitle: (side == .buy ? "Buy " : "Sell ") + s)
         case let .perp(s, side, n, lev, type, limit):
             let px = type == .limit ? (limit ?? prices[s]) : prices[s], d = catalog.asset(s)?.quantityDigits ?? 4
@@ -207,25 +213,25 @@ public struct Quotes {
             var rows = [ReviewRow("Margin", Format.usd(n / lev)), ReviewRow("Size", Format.quantity(n / px, digits: d) + " " + s)]
             rows.append(ReviewRow(type == .market ? "Entry" : "Limit", Format.price(px)))
             rows.append(ReviewRow("Liquidation", liq.map(Format.price) ?? "None", accent: true))
-            rows.append(ReviewRow("Fee", Format.usd(perpFee(notional: n, type: type))))
+            if catalog.fees != nil { rows.append(ReviewRow("Fee", Format.usd(perpFee(notional: n, type: type)))) }
             return Review(title: title, verb: side == .long ? "Open long" : "Open short", rows: rows, onChain: [],
                           steps: ["Signing", "Sending", "Confirming"], done: type == .market ? "Opened" : "Placed", subtitle: title)
         case let .closePosition(id):
             let p = portfolio.positions.first { $0.id == id }
             let s = p?.symbol ?? "", mark = prices[s]
             let pnl = p.map { PerpMath.pnl(side: $0.side, size: $0.size, entry: $0.entry, mark: mark) } ?? 0
-            let fee = (p?.size ?? 0) * mark * catalog.fees.perpTaker
+            let fee = (p?.size ?? 0) * mark * (self.fee(\.perpTaker) ?? 0)
             let title = "Close " + s + " " + (p?.side == .short ? "short" : "long")
             return Review(title: title, verb: "Close", rows: [
                 ReviewRow("Size", Format.quantity(p?.size ?? 0, digits: catalog.asset(s)?.quantityDigits ?? 4) + " " + s),
                 ReviewRow("Mark", Format.price(mark)), ReviewRow("Profit", Format.signedUSD(pnl)),
                 ReviewRow("You get", Format.usd(max(0, (p?.margin ?? 0) + (p?.funding ?? 0) + pnl - fee)) + " USDC"),
-                ReviewRow("Fee", Format.usd(fee)), ReviewRow("Network", net),
-            ], onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Closed", subtitle: title)
+            ] + feeRow("Fee", self.fee(\.perpTaker).map { _ in fee }) { Format.usd($0) } + [ReviewRow("Network", net)],
+            onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Closed", subtitle: title)
         case let .addMargin(id, v):
             let p = portfolio.positions.first { $0.id == id }
-            let s = p?.symbol ?? "", m = catalog.asset(s)?.maintenance ?? 0.05
-            let liq = { (extra: Double) in p.flatMap { PerpMath.liquidation(side: $0.side, size: $0.size, entry: $0.entry, margin: $0.margin + $0.funding + extra, maintenance: m) } }
+            let s = p?.symbol ?? "", m = catalog.asset(s)?.maintenance
+            let liq = { (extra: Double) in p.flatMap { x in m.flatMap { PerpMath.liquidation(side: x.side, size: x.size, entry: x.entry, margin: x.margin + x.funding + extra, maintenance: $0) } } }
             let title = "Add margin " + s + " " + (p?.side == .short ? "short" : "long")
             return Review(title: title, verb: "Add margin", rows: [
                 ReviewRow("Amount", Format.usd(v) + " USDC"),
@@ -254,19 +260,20 @@ public struct Quotes {
                 ReviewRow("Deposit", Format.quantity(portfolio.supplied[k] ?? 0, digits: k == "BTC" ? 4 : 2) + " " + k),
                 ReviewRow("Collateral", on ? "Off to on" : "On to off"),
                 ReviewRow("Health", Self.h(h.before) + " to " + Self.h(h.after)),
-                ReviewRow("Network fee", Format.quantity(catalog.fees.networkSOL, digits: 6) + " SOL"),
-            ], onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Sent", subtitle: k,
+            ] + networkFee, onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Sent", subtitle: k,
             block: blocked ? "Health would fall to " + Self.h(h.after) + ". Repay first" : nil)
         case let .cashOut(code, v, method):
             guard let f = catalog.fiat(code) else { return Review(title: "", verb: "", rows: [], onChain: [], steps: [], done: "", subtitle: "") }
-            let fee = v * catalog.fees.ramp, got = (v - fee) * f.perUSDC
+            guard let r = self.fee(\.ramp) else { return Review(title: "", verb: "", rows: [], onChain: [], steps: [], done: "", subtitle: "") }
+            let fee = v * r, got = (v - fee) * f.perUSDC
             return Review(title: "Cash out", verb: "Cash out", rows: [
                 ReviewRow("You send", Format.usd(v) + " USDC"), ReviewRow("You get", Format.fiat(f, got)),
                 ReviewRow("Rate", Format.fiatRate(f)), ReviewRow("Fee", Format.usd(fee)), ReviewRow("To", method),
             ], onChain: [], steps: ["Signing", "Sending", "Paying out"], done: "Sent", subtitle: Format.fiat(f, got))
         case let .cash(code, v, method, toPrivate):
             guard let f = catalog.fiat(code) else { return Review(title: "", verb: "", rows: [], onChain: [], steps: [], done: "", subtitle: "") }
-            let fee = v * catalog.fees.ramp, got = (v - fee) / f.perUSDC
+            guard let r = self.fee(\.ramp) else { return Review(title: "", verb: "", rows: [], onChain: [], steps: [], done: "", subtitle: "") }
+            let fee = v * r, got = (v - fee) / f.perUSDC
             var rows = [ReviewRow("You pay", Format.fiat(f, v)), ReviewRow("You get", Format.group(got, digits: 2) + " USDC"),
                         ReviewRow("Rate", Format.fiatRate(f)), ReviewRow("Fee", Format.fiat(f, fee)), ReviewRow("With", method)]
             if toPrivate { rows.append(ReviewRow("Lands", "Private balance")) }
@@ -274,7 +281,7 @@ public struct Quotes {
                           onChain: toPrivate ? vis(["Asset", "Amount", "Your address", "Ring address"], hidden: []) : [],
                           steps: [Self.waitWord(method), "Landing on " + net, "Added"], done: "Added", subtitle: Format.group(got, digits: 2) + " USDC")
         case let .shield(kind, s, v, r):
-            let amt = Format.quantity(v, digits: 4) + " " + s, fee = Format.quantity(catalog.fees.ringSOL, digits: 5) + " SOL"
+            let amt = Format.quantity(v, digits: 4) + " " + s, fee = Format.quantity(self.fee(\.ringSOL) ?? 0, digits: 5) + " SOL"
             let steps = ["Proving", "Sending", "Confirming"]
             switch kind {
             case .makePrivate:
@@ -299,8 +306,7 @@ public struct Quotes {
                 ReviewRow("Shares", Format.group(t.shares, digits: 2)), ReviewRow("Average price", PredictText.cents(t.average)),
                 ReviewRow("Payout if " + side.label, Format.usd(t.payout), accent: true), ReviewRow("Max loss", Format.usd(v)),
                 ReviewRow("Price impact", PredictText.points(t.impact)),
-                ReviewRow("Network fee", Format.quantity(catalog.fees.networkSOL, digits: 6) + " SOL"),
-            ], onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Bought", subtitle: Format.group(t.shares, digits: 2) + " " + side.label + " shares")
+            ] + networkFee, onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Bought", subtitle: Format.group(t.shares, digits: 2) + " " + side.label + " shares")
         case let .claimPrediction(id), let .refundPrediction(id):
             let m = market(id), got = settlement(id), refund = m?.state == .voided
             let mine = portfolio.predictions.filter { $0.market == id && !$0.settled && (refund || $0.side == m?.state.winner) }
@@ -308,8 +314,7 @@ public struct Quotes {
             return Review(title: refund ? "Refund" : "Collect winnings", verb: refund ? "Slide to refund" : "Slide to collect", rows: [
                 ReviewRow("Market", m?.question ?? ""), ReviewRow(refund ? "Result" : "Outcome", refund ? "Voided" : (m?.state.winner?.label ?? "")),
                 ReviewRow("Shares", shares), ReviewRow("You get", "+" + Format.usd(got) + " USDC", accent: true),
-                ReviewRow("Network fee", Format.quantity(catalog.fees.networkSOL, digits: 6) + " SOL"),
-            ], onChain: [], steps: ["Signing", "Sending", "Confirming"], done: refund ? "Refunded" : "Collected", subtitle: "+" + Format.usd(got) + " USDC")
+            ] + networkFee, onChain: [], steps: ["Signing", "Sending", "Confirming"], done: refund ? "Refunded" : "Collected", subtitle: "+" + Format.usd(got) + " USDC")
         case let .exportWallet(address):
             return Review(title: "Export wallet", verb: "Export", rows: [
                 ReviewRow("Opens", "Privy export page"), ReviewRow("Shows", "Your private key"),
@@ -326,13 +331,14 @@ public struct Quotes {
                     ReviewRow(borrowSide ? "Borrow APY" : "Earn APY", Format.rate(borrowSide ? m?.borrow ?? 0 : m?.earn ?? 0))]
         if collateral { rows.append(ReviewRow("Use as collateral", "On")) }
         if h.before != nil || h.after != nil { rows.append(ReviewRow("Health", Self.h(h.before) + " to " + Self.h(h.after), accent: true)) }
-        rows.append(ReviewRow("Network fee", Format.quantity(catalog.fees.networkSOL, digits: 6) + " SOL"))
+        rows += networkFee
         return Review(title: title, verb: verb, rows: rows, onChain: [], steps: ["Signing", "Sending", "Confirming"], done: "Sent", subtitle: title + " " + k)
     }
 
     func vis(_ labels: [String], hidden: Set<String>) -> [OnChainRow] { labels.map { OnChainRow(label: $0, hidden: hidden.contains($0)) } }
 
     public static func waitWord(_ method: String) -> String {
+        #if DEBUG
         switch method {
         case "QRIS": "Waiting for QRIS payment"
         case "UPI": "Waiting for UPI"
@@ -343,5 +349,8 @@ public struct Quotes {
         case "Bank transfer": "Waiting for transfer"
         default: "Waiting for " + method
         }
+        #else
+        "Waiting for " + method
+        #endif
     }
 }

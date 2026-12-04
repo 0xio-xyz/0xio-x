@@ -10,12 +10,11 @@ struct TrendChart: View {
     @State private var tickAt = Date.distantPast
     @State private var tickUp = true
 
-    static let order = ["NVDA", "TSLA", "AAPL", "SPY", "BTC", "ETH", "SOL"]
     let duration = 0.9
     var margin: CGFloat { CGFloat(TickerGrid.fade) * CGFloat(TickerGrid.pitch) }
 
     var body: some View {
-        let syms = Self.order.filter { model.catalog?.asset($0) != nil }
+        let syms = model.catalog?.assets.map(\.symbol) ?? []
         let k1 = syms.isEmpty ? "" : syms[index % syms.count]
         let k0 = syms.isEmpty ? "" : syms[(index + syms.count - 1) % syms.count]
         let px = model.prices[k1], ch = model.feed?.change(k1) ?? 0

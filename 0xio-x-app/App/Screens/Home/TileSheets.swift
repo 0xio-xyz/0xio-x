@@ -110,19 +110,19 @@ struct TilePage: View {
     var body: some View {
         let m = page
         VStack(alignment: .leading, spacing: 0) {
-            Text(m.title).font(.x(17, .bold)).frame(height: 24)
-            Text(m.definition).font(.x(13.5)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.85).frame(height: 20)
+            Text(m.title).font(.x(.title)).frame(height: 24)
+            Text(m.definition).font(.x(.value, .regular)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.85).frame(height: 20)
             HStack(spacing: 12) {
-                Text(m.value).font(.x(34, .heavy)).tracking(-0.6).monospacedDigit().foregroundStyle(m.tone).lineLimit(1).fixedSize()
+                Text(m.value).font(.x(.display)).tracking(-0.6).monospacedDigit().foregroundStyle(m.tone).lineLimit(1).fixedSize()
                     .contentTransition(.numericText())
-                Text(m.label).font(.x(15, .semibold)).lineSpacing(2).lineLimit(2).truncationMode(.tail)
+                Text(m.label).font(.x(.body, .medium)).lineSpacing(2).lineLimit(2).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: 62)
             .padding(.top, 10)
             visual.padding(.top, 6)
             switches
-            Text("Computed from").font(.x(13, .semibold)).foregroundStyle(X.muted).frame(height: 18).padding(.top, 14)
+            Text("Computed from").font(.x(.value)).foregroundStyle(X.muted).frame(height: 18).padding(.top, 14)
             SheetTable(columns: m.columns, head: m.head, rows: m.rows).padding(.top, 4)
             if m.credit { DataCredit().frame(maxWidth: .infinity).frame(height: 18).padding(.top, 16) }
         }
@@ -175,7 +175,7 @@ struct TilePage: View {
                     Spacer(minLength: 8)
                     Text("\(Text("\(s?.down ?? 0)").foregroundStyle(X.ink).bold()) down")
                 }
-                .font(.x(13)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).frame(height: 20).padding(.top, 8)
+                .font(.x(.value, .regular)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).frame(height: 20).padding(.top, 8)
                 BreadthBar(ups: s?.stocks.map(\.up) ?? [], height: 10).padding(.top, 6)
             }
         case .volatility:
@@ -360,7 +360,7 @@ struct SheetTable: View {
             case .down(let s): (s, X.down, true)
             case .spark: ("", X.ink, false)
             }
-            Text(s).font(header ? .x(12.5, .semibold) : .x(14.5, bold ? .bold : .regular)).monospacedDigit().foregroundStyle(color)
+            Text(s).font(header ? .x(.caption) : .x(.value, bold ? .semibold : .regular)).monospacedDigit().foregroundStyle(color)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(first ? 0 : 1)
         }
     }
@@ -377,7 +377,7 @@ struct SheetChips<T: Hashable>: View {
             ForEach(items, id: \.self) { i in
                 let on = i == selected
                 Button { pick(i) } label: {
-                    Text(label(i)).font(.x(13.5, .semibold)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1).fixedSize()
+                    Text(label(i)).font(.x(.value)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1).fixedSize()
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(on ? X.ink : X.card, in: Capsule())
                         .frame(minHeight: 44).contentShape(Rectangle())
@@ -400,7 +400,7 @@ struct SheetEnds: View {
                 if i < labels.count - 1 { Spacer(minLength: 8) }
             }
         }
-        .font(.x(12.5, .semibold)).foregroundStyle(X.muted).frame(height: 18)
+        .font(.x(.caption)).foregroundStyle(X.muted).frame(height: 18)
     }
 }
 

@@ -97,7 +97,7 @@ struct HomeTiles: View {
             .overlay(alignment: .topLeading) {
                 if edit && !dragging {
                     Button { withAnimation(DragFeel.spring) { model.signals.update { $0.remove(t) } } } label: {
-                        Text("\u{2212}").font(.x(18, .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(X.muted, in: Circle())
+                        Text("\u{2212}").font(.x(.title)).foregroundStyle(.white).frame(width: 24, height: 24).background(X.muted, in: Circle())
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
@@ -122,8 +122,8 @@ struct HomeTiles: View {
             }
         } label: {
             VStack(spacing: 8) {
-                Text("+").font(.x(18, .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(X.accent, in: Circle())
-                Text("Add tile").font(.x(13, .semibold)).foregroundStyle(X.muted)
+                Text("+").font(.x(.title)).foregroundStyle(.white).frame(width: 24, height: 24).background(X.accent, in: Circle())
+                Text("Add tile").font(.x(.value)).foregroundStyle(X.muted)
             }
             .frame(maxWidth: .infinity).frame(height: TileCard.height)
             .background(X.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -153,10 +153,10 @@ struct TileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(v.label).font(.x(13, .semibold)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1).truncationMode(.tail)
+            Text(v.label).font(.x(.value)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1).truncationMode(.tail)
             ViewThatFits(in: .horizontal) {
-                value(22)
-                value(18)
+                value(.title)
+                value(.title)
             }
             .contentTransition(.numericText())
             Spacer(minLength: 0)
@@ -174,8 +174,8 @@ struct TileCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    func value(_ size: CGFloat) -> some View {
-        Text(v.value).font(.x(size, .heavy)).monospacedDigit().foregroundStyle(selected ? X.paper : v.color).lineLimit(1).fixedSize()
+    func value(_ type: XType) -> some View {
+        Text(v.value).font(.x(type)).monospacedDigit().foregroundStyle(selected ? X.paper : v.color).lineLimit(1).fixedSize()
     }
 }
 
@@ -189,7 +189,7 @@ struct SegPick<T: Hashable>: View {
         HStack(spacing: 2) {
             ForEach(items, id: \.self) { i in
                 Button { withAnimation(X.fade) { pick(i) } } label: {
-                    Text(label(i)).font(.x(13, .semibold)).foregroundStyle(X.ink).lineLimit(1)
+                    Text(label(i)).font(.x(.value)).foregroundStyle(X.ink).lineLimit(1)
                         .frame(maxWidth: .infinity).frame(height: 30)
                         .background { if i == selected { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
                         .contentShape(Rectangle())
@@ -212,9 +212,9 @@ struct StepPick: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button { step(-by) } label: { Text("−").font(.x(20, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Lower")
-            Text(value).font(.x(15, .bold)).monospacedDigit().lineLimit(1).frame(width: width).frame(minWidth: 44)
-            Button { step(by) } label: { Text("+").font(.x(20, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Higher")
+            Button { step(-by) } label: { Text("−").font(.x(.title, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Lower")
+            Text(value).font(.x(.body)).monospacedDigit().lineLimit(1).frame(width: width).frame(minWidth: 44)
+            Button { step(by) } label: { Text("+").font(.x(.title, .semibold)).frame(width: 40, height: 28) }.buttonStyle(.plain).accessibilityLabel("Higher")
         }
         .foregroundStyle(X.ink)
         .padding(.horizontal, 2)
@@ -232,7 +232,7 @@ struct AssetChips: View {
             ForEach(all, id: \.self) { k in
                 let lit = on.contains(k)
                 Button { withAnimation(X.fade) { toggle(k) } } label: {
-                    Text(k).font(.x(15, .semibold)).foregroundStyle(lit ? X.paper : X.ink).padding(.horizontal, 14).frame(height: 32)
+                    Text(k).font(.x(.body, .medium)).foregroundStyle(lit ? X.paper : X.ink).padding(.horizontal, 14).frame(height: 32)
                         .background(lit ? X.ink : X.card, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -249,7 +249,7 @@ struct TileSettingsSheet: View {
     var body: some View {
         let st = model.signals.settings
         VStack(alignment: .leading, spacing: 12) {
-            Text(tile.name).font(.x(20, .heavy)).frame(height: 26).padding(.top, 22)
+            Text(tile.name).font(.x(.title)).frame(height: 26).padding(.top, 22)
             switch tile {
             case .odds:
                 row("Asset") { SegPick(items: SignalChannel.assets.sortedSOLFirst, selected: st.oddsAsset, label: { $0 }) { v in model.signals.update { $0.oddsAsset = v } } }
@@ -259,7 +259,7 @@ struct TileSettingsSheet: View {
                 row("Window") { SegPick(items: FlowWindow.allCases, selected: st.flowWindow, label: \.label) { v in model.signals.update { $0.flowWindow = v } } }
                 row("Scope") { SegPick(items: FlowScope.allCases, selected: st.flowScope, label: \.short) { v in model.signals.update { $0.flowScope = v } } }
                 HStack {
-                    Text("Rows").font(.x(13, .semibold)).foregroundStyle(X.muted)
+                    Text("Rows").font(.x(.value)).foregroundStyle(X.muted)
                     Spacer()
                     StepPick(value: String(st.flowRows)) { d in model.signals.update { $0.stepRows(d) } }
                 }
@@ -275,7 +275,7 @@ struct TileSettingsSheet: View {
 
     func row<C: View>(_ l: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(l).font(.x(13, .semibold)).foregroundStyle(X.muted)
+            Text(l).font(.x(.value)).foregroundStyle(X.muted)
             c()
         }
     }
@@ -296,7 +296,7 @@ struct MoodTileCard: View {
     var body: some View {
         let v = value
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.x(13, .semibold)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1)
+            Text(title).font(.x(.value)).foregroundStyle(selected ? X.paper.opacity(0.7) : X.muted).lineLimit(1)
             Spacer(minLength: 0)
             MoodArc(value: shown ?? Double(v ?? 0), dark: selected).frame(width: 76)
             MoodHead(value: v, size: 22, word: 13, dark: selected)

@@ -4,3 +4,5 @@
 #include? "Invites.xcconfig"
 #include? "Push.xcconfig"
 #include? "Rpc.xcconfig"
+
+X_SWAP_URL = https:/$()/lite-api.jup.ag/swap/v1

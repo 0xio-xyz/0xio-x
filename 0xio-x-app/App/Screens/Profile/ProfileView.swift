@@ -44,10 +44,10 @@ struct ProfileView: View {
                     Button { model.sheet = .cash } label: {
                         HStack(spacing: 8) {
                             XIcon(name: .addcash, size: 20, color: X.paper)
-                            Text("Add cash").font(.x(17, .semibold))
+                            Text("Add cash").font(.x(.title, .semibold))
                         }
                         .foregroundStyle(X.paper)
-                        .padding(.horizontal, 26).frame(height: 52)
+                        .padding(.horizontal, 20).frame(height: 44)
                     }
                     .buttonStyle(DepthPress(radius: 26, ink: true, small: false))
                 }
@@ -60,7 +60,7 @@ struct ProfileView: View {
                     if !rows.isEmpty || !preds.isEmpty {
                         h2("Positions")
                         if !preds.isEmpty {
-                            Seg(items: [(PortfolioFilter.all, "All"), (.perps, "Perps"), (.predictions, "Predictions")], selection: $filter, height: 32, font: .x(13, .bold))
+                            Seg(items: [(PortfolioFilter.all, "All"), (.perps, "Perps"), (.predictions, "Predictions")], selection: $filter, height: 32, font: .x(.value, .semibold))
                                 .padding(.bottom, 10)
                         }
                         if filter != .predictions && !rows.isEmpty { Card { ForEach(rows) { UrgentRow(row: $0) } }.padding(.bottom, preds.isEmpty ? 0 : 8) }
@@ -68,9 +68,9 @@ struct ProfileView: View {
                             let due = preds.filter(\.claimable).reduce(0) { $0 + PredictUnits.usdc($1.shares) }
                             if filter == .predictions && due > 0.005 {
                                 HStack(spacing: 10) {
-                                    Text("To collect").font(.x(15, .semibold)).foregroundStyle(X.dim)
+                                    Text("To collect").font(.x(.body, .medium)).foregroundStyle(X.dim)
                                     Spacer(minLength: 8)
-                                    Text("+" + Format.usd(due)).font(.x(17, .heavy)).foregroundStyle(X.paper).fixedSize()
+                                    Text("+" + Format.usd(due)).font(.x(.title)).foregroundStyle(X.paper).fixedSize()
                                 }
                                 .padding(.horizontal, 14).frame(minHeight: 46)
                                 .background(InkShape(radius: 16))
@@ -91,9 +91,9 @@ struct ProfileView: View {
     func total(_ p: Portfolio, _ px: Prices, _ c: Catalog) -> some View {
         let t = Valuation.total(p, px, c, perps: model.perpsValue) + model.lend.position.deposited - model.lend.position.borrowed, d = Valuation.dayChange(p, px, c, opens: model.feed?.opens ?? [:])
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Total").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20)
-            Rolling(text: Format.usd(t), font: .x(40, .heavy)).tracking(-0.8).frame(height: 48).minimumScaleFactor(0.6)
-            Rolling(text: Format.signedUSD(d) + " today", font: .x(15, .semibold), color: d < 0 ? X.down : X.up).frame(height: 20)
+            Text("Total").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 20)
+            Rolling(text: Format.usd(t), font: .x(.display)).tracking(-0.6).frame(height: 34).minimumScaleFactor(0.6)
+            Rolling(text: Format.signedUSD(d) + " today", font: .x(.body, .medium), color: d < 0 ? X.down : X.up).frame(height: 20)
         }
     }
 
@@ -129,19 +129,19 @@ struct ProfileView: View {
     func legend(_ part: BalancePart) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(Self.color(part.kind)).frame(width: 8, height: 8)
-            Text(part.label).font(.x(14, .semibold)).foregroundStyle(X.muted).lineLimit(1)
+            Text(part.label).font(.x(.value)).foregroundStyle(X.muted).lineLimit(1)
             Spacer(minLength: 4)
             if part.kind == .private && !model.privateShown {
                 Masked()
             } else {
-                Rolling(text: Format.usd(part.value), font: .x(14, .semibold)).fixedSize()
+                Rolling(text: Format.usd(part.value), font: .x(.value)).fixedSize()
             }
         }
         .frame(height: 20)
     }
 
     func h2(_ t: String) -> some View {
-        Text(t).font(.x(20, .heavy)).frame(height: 26).padding(.top, 28).padding(.bottom, 10)
+        Text(t).font(.x(.title)).frame(height: 26).padding(.top, 28).padding(.bottom, 10)
     }
 
     @ViewBuilder func balance(_ p: Portfolio, _ px: Prices, _ c: Catalog) -> some View {
@@ -225,7 +225,7 @@ struct ProfileSeg: View {
 
     func item(_ t: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            Text(t).font(.x(15, .semibold)).foregroundStyle(on ? X.paper : X.muted)
+            Text(t).font(.x(.body, .medium)).foregroundStyle(on ? X.paper : X.muted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -293,17 +293,17 @@ struct ProfileRow<Extra: View>: View {
                 RowTile(icon: icon, onInk: ink)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 10) {
-                        Text(title).font(.x(16, .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-                        if let l = live { Rolling(text: Format.price(l), font: .x(16, .semibold), tick: l).fixedSize() }
+                        Text(title).font(.x(.body, .medium)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                        if let l = live { Rolling(text: Format.price(l), font: .x(.body, .medium), tick: l).fixedSize() }
                         if masked { Masked() }
-                        if let v = value { Rolling(text: v, font: .x(16, .bold), color: ink ? X.paper : valueColor).fixedSize() }
+                        if let v = value { Rolling(text: v, font: .x(.body), color: ink ? X.paper : valueColor).fixedSize() }
                         if chevron { XIcon(name: .expand, size: 18, color: X.dim).rotationEffect(.degrees(-90)) }
                     }
                     .frame(minHeight: sub == nil ? 36 : 20)
                     if sub != nil || subValue != nil {
                         HStack(spacing: 10) {
-                            Text(sub ?? "").font(.x(13)).foregroundStyle(ink ? X.paper.opacity(0.7) : X.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                            if let s = subValue { Text(s).font(.x(13, .semibold)).foregroundStyle(subColor).monospacedDigit().lineLimit(1).fixedSize() }
+                            Text(sub ?? "").font(.x(.value, .regular)).foregroundStyle(ink ? X.paper.opacity(0.7) : X.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            if let s = subValue { Text(s).font(.x(.value)).foregroundStyle(subColor).monospacedDigit().lineLimit(1).fixedSize() }
                         }
                     }
                     extra
@@ -311,7 +311,7 @@ struct ProfileRow<Extra: View>: View {
             }
             .foregroundStyle(ink ? X.paper : X.ink)
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(minHeight: 60)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle(ink: ink))
@@ -389,7 +389,7 @@ struct RowAct: View {
     var body: some View {
         let h: CGFloat = small ? 32 : 34
         Button(action: tap) {
-            Text(title).font(.x(small ? 13 : 14, .semibold)).foregroundStyle(ink ? X.paper : X.ink).lineLimit(1).fixedSize()
+            Text(title).font(.x(.value)).foregroundStyle(ink ? X.paper : X.ink).lineLimit(1).fixedSize()
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 14)
                 .frame(minWidth: h * 2, minHeight: h, maxHeight: h, alignment: .center)
@@ -412,11 +412,11 @@ struct AccountZone: View {
             HStack(spacing: 12) {
                 AvatarMark(size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(u?.displayName ?? "").font(.x(18, .bold)).lineLimit(1)
-                    Text("Signed in").font(.x(13)).foregroundStyle(X.muted)
+                    Text(u?.displayName ?? "").font(.x(.title)).lineLimit(1)
+                    Text("Signed in").font(.x(.value, .regular)).foregroundStyle(X.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(u?.method.label ?? "").font(.x(15, .semibold)).foregroundStyle(X.muted).fixedSize()
+                Text(u?.method.label ?? "").font(.x(.body, .medium)).foregroundStyle(X.muted).fixedSize()
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .raised(22)
@@ -456,10 +456,10 @@ struct AccountZone: View {
                 ZStack {
                     if signingOut {
                         HStack(spacing: 8) {
-                            PrimaryButton(title: "Cancel", dark: false, height: 44) { withAnimation(X.fade) { signingOut = false } }
-                            PrimaryButton(title: "Sign out", height: 44) { Task { await model.logout() } }
+                            PrimaryButton(title: "Cancel", dark: false) { withAnimation(X.fade) { signingOut = false } }
+                            PrimaryButton(title: "Sign out") { Task { await model.logout() } }
                         }
-                        .padding(.horizontal, 12).frame(height: 60)
+                        .padding(.horizontal, 12).frame(height: 44)
                         .transition(.opacity)
                     } else {
                         ProfileRow(icon: .glyph(.logout), title: "Sign out") { withAnimation(X.fade) { signingOut = true } }
@@ -473,7 +473,7 @@ struct AccountZone: View {
     }
 
     func label(_ t: String) -> some View {
-        Text(t).font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4).padding(.top, 22).padding(.bottom, 8)
+        Text(t).font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4).padding(.top, 22).padding(.bottom, 8)
     }
 }
 
@@ -485,11 +485,11 @@ struct MarginSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Add margin").font(.x(22, .heavy)).frame(height: 28).padding(.top, 34).padding(.bottom, 14)
+            Text("Add margin").font(.x(.title)).frame(height: 28).padding(.top, 34).padding(.bottom, 14)
             HStack(spacing: 8) {
                 ForEach(amounts.indices, id: \.self) { i in
                     Button { pick = i } label: {
-                        Text(Format.usd(amounts[i], digits: 0)).font(.x(16, .bold)).foregroundStyle(pick == i ? X.paper : X.ink)
+                        Text(Format.usd(amounts[i], digits: 0)).font(.x(.body)).foregroundStyle(pick == i ? X.paper : X.ink)
                             .frame(maxWidth: .infinity).frame(height: 48)
                             .background { if pick != i { WellShape(radius: 16) } }
                     }
@@ -498,7 +498,7 @@ struct MarginSheet: View {
                 }
             }
             .padding(.bottom, 14)
-            PrimaryButton(title: "Review", height: 52) { review(.addMargin(id: positionID, amount: amounts[pick])) }
+            PrimaryButton(title: "Review") { review(.addMargin(id: positionID, amount: amounts[pick])) }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)

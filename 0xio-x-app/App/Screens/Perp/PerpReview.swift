@@ -35,7 +35,7 @@ struct PerpReviewSheet: View {
         ZStack {
             switch stage {
             case .review: review.transition(.opacity)
-            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(26, .heavy)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(.display)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
             case .result: PerpResult { finish() }.transition(.opacity)
             }
         }
@@ -55,6 +55,7 @@ struct PerpReviewSheet: View {
         case let .protect(_, _, tp): tp ? "Take profit" : "Stop loss"
         case .cancel: "Cancel order"
         case .cancelAll: "Cancel all orders"
+        case .edit: "Review edit"
         case .deposit: "Add margin"
         case .withdraw: "Remove margin"
         }
@@ -66,6 +67,7 @@ struct PerpReviewSheet: View {
         case .close: "Slide to close"
         case .protect: "Slide to set"
         case .cancel, .cancelAll: "Slide to cancel"
+        case .edit: "Slide to update"
         case .deposit: "Slide to add"
         case .withdraw: "Slide to remove"
         }
@@ -83,12 +85,12 @@ struct PerpReviewSheet: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Text(problem ?? " ").font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center).frame(height: 40).padding(.top, 6)
+            Text(problem ?? " ").font(.x(.value)).foregroundStyle(X.down).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center).frame(height: 40).padding(.top, 6)
             ZStack {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: verb) { confirm() }.transition(.opacity)
                 } else {
-                    Text(verb).font(.x(17, .bold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(verb).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
                 }
             }
             .frame(height: 64)
@@ -99,7 +101,7 @@ struct PerpReviewSheet: View {
 
     var slippageRow: some View {
         HStack {
-            Text("Max slippage").font(.x(15)).foregroundStyle(X.muted)
+            Text("Max slippage").font(.x(.body, .regular)).foregroundStyle(X.muted)
             Spacer()
             PSeg(items: [(Int64(50), "0.5%"), (Int64(100), "1%"), (Int64(200), "2%")], selection: $slippage, width: 54)
         }
@@ -145,6 +147,13 @@ struct PerpReviewSheet: View {
                 } else {
                     KVRow("Orders", "\(r.cancels.count)")
                 }
+            case .edit:
+                if let e = r.edit {
+                    let symbol = r.market.hasSuffix("-PERP") ? String(r.market.dropLast(5)) : r.market
+                    EditCompare(edit: e, title: OrderEditText.kind(e.kind) + " " + symbol, size: { Format.quantity($0, digits: 4) + " " + symbol })
+                    KVRow("Transaction", "Modify order")
+                    if r.reduceOnly { KVRow("Reduce only", "Yes") }
+                }
             case .deposit:
                 KVRow("Add", PerpFormat.usdt(r.deposit))
                 if let l = r.liquidation { KVRow("Liquidation after", PerpFormat.price(l), color: X.accent) }
@@ -174,6 +183,8 @@ struct PerpReviewSheet: View {
         } catch _ where Task.isCancelled {
         } catch let e as VelocityBuildError {
             problem = PerpProblem.of(e)
+        } catch let e as OrderEditProblem {
+            problem = OrderEditText.problem(e)
         } catch PerpPrepareError.blocked {
             problem = "Not available in your region"
         } catch {
@@ -233,6 +244,7 @@ struct PerpResult: View {
             case .close: ("Closing", "Closed", "Not closed")
             case .protect: ("Setting", "Set", "Not set")
             case .cancel: ("Cancelling", "Cancelled", "Not cancelled")
+            case .edit: ("Updating", "Updated", "Not updated")
             case .deposit: ("Adding margin", "Margin added", "Not added")
             case .withdraw: ("Removing margin", "Withdrawn", "Not withdrawn")
             }
@@ -250,6 +262,7 @@ struct PerpResult: View {
         switch r.kind {
         case .open, .close, .protect: PerpFormat.size(r.base, r.market)
         case .cancel: r.market
+        case .edit: r.edit.map { OrderEditText.kind($0.kind) + " at " + Format.price($0.price) } ?? r.market
         case .deposit: PerpFormat.usdt(r.deposit)
         case .withdraw: PerpFormat.usdt(r.withdraw ?? 0)
         }
@@ -261,17 +274,17 @@ struct PerpResult: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 0) {
                 MarkView(size: 72).opacity(quiet ? 0.5 : 1)
-                Text(title(j)).font(.x(26, .heavy)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
-                Text(subtitle(j.review)).font(.x(15)).foregroundStyle(X.muted).padding(.top, 6)
+                Text(title(j)).font(.x(.display)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
+                Text(subtitle(j.review)).font(.x(.body, .regular)).foregroundStyle(X.muted).padding(.top, 6)
                 Group {
                     switch j.state {
                     case .pending, .filling:
                         HStack(spacing: 12) { Text(j.state == .filling ? "Waiting for a fill" : "Confirming on Solana"); LoadingDots() }
-                            .font(.x(15, .bold)).foregroundStyle(X.muted)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.card))
+                            .font(.x(.body)).foregroundStyle(X.muted)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.card))
                     case .confirmed(let s):
-                        Text("Confirmed in \(s) s").font(.x(15, .bold)).foregroundStyle(X.paper)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.ink))
+                        Text("Confirmed in \(s) s").font(.x(.body)).foregroundStyle(X.paper)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.ink))
                     case .failed(let why):
                         note(why == .slippage ? "The price moved past your limit. Nothing was spent." : why == .margin ? "Not enough margin for this. Nothing was spent."
                              : why == .oracle ? "Velocity prices are stale right now. Nothing was spent." : why == .onChain ? "It failed on Solana. Only the network fee was spent." : "Nothing was spent.")
@@ -288,12 +301,12 @@ struct PerpResult: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 8) {
                 switch j.state {
-                case .pending, .filling: Color.clear.frame(height: 52)
+                case .pending, .filling: Color.clear.frame(height: 44)
                 case .failed, .notConfirmed, .unfilled: InkKey(title: "Done", action: done)
                 case .confirmed:
                     InkKey(title: "Done", action: done)
                     if let s = j.signature, let chain = model.perps.chain, let u = PredictNetwork.explorer(s, chain: chain) {
-                        Button { UIApplication.shared.open(u) } label: { Text("View on Solscan").font(.x(15, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
+                        Button { UIApplication.shared.open(u) } label: { Text("View on Solscan").font(.x(.body)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
                     }
                 }
             }
@@ -305,6 +318,6 @@ struct PerpResult: View {
     }
 
     func note(_ t: String) -> some View {
-        Text(t).font(.x(14)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
+        Text(t).font(.x(.value, .regular)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
     }
 }

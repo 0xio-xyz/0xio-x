@@ -10,7 +10,7 @@ struct PredictView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    Text("Predict").font(.x(28, .heavy)).tracking(-0.56).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("Predict").font(.x(.display)).tracking(-0.56).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 4)
                     Button { model.openPredictSearch() } label: { XIcon(name: .search, size: 20).frame(width: 40, height: 40).contentShape(Rectangle()) }
                         .pressable(0.9).accessibilityLabel("Search markets")
@@ -23,7 +23,7 @@ struct PredictView: View {
                         RoundedRectangle(cornerRadius: X.r2, style: .continuous).fill(X.card).frame(height: i == 0 ? 360 : 92).opacity(0.6).padding(.top, i == 0 ? 14 : 12)
                     }
                 } else if p.failed && board.count == 0 {
-                    Text("Markets unavailable").font(.x(17, .semibold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 170).padding(.top, 14)
+                    Text("Markets unavailable").font(.x(.title, .semibold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 170).padding(.top, 14)
                 } else {
                     Group {
                         if let h = board.hero { PredictCard(listed: h, dark: true) } else { PredictEmptyHero(lastEnded: board.lastEnded) }
@@ -35,8 +35,8 @@ struct PredictView: View {
                     }
                     if board.count > 0 {
                         HStack(spacing: 4) {
-                            Text("\(board.count)").font(.x(13, .heavy)).foregroundStyle(X.ink)
-                            Text(board.count == 1 ? "market" : "markets").font(.x(13, .semibold)).foregroundStyle(X.muted)
+                            Text("\(board.count)").font(.x(.value, .semibold)).foregroundStyle(X.ink)
+                            Text(board.count == 1 ? "market" : "markets").font(.x(.value)).foregroundStyle(X.muted)
                         }
                         .frame(maxWidth: .infinity).frame(height: 18).padding(.top, 18).id("footer")
                         .onAppear { Task { await p.loadMore() } }
@@ -74,17 +74,17 @@ struct PredictSearchView: View {
                 HStack(spacing: 8) {
                     XIcon(name: .search, size: 18, color: X.muted)
                     TextField("", text: $query, prompt: Text("Search markets").foregroundStyle(X.muted))
-                        .font(.x(16)).focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                        .font(.x(.body, .regular)).focused($focused).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
                 }
                 .padding(.horizontal, 16).frame(height: 44).well(22)
-                Button("Cancel") { model.pop() }.font(.x(16, .semibold)).foregroundStyle(X.accent).fixedSize()
+                Button("Cancel") { model.pop() }.font(.x(.body, .medium)).foregroundStyle(X.accent).fixedSize()
             }
             .padding(.horizontal, 16).padding(.top, 8)
             ScrollView {
                 VStack(spacing: 0) {
                     if hits.isEmpty {
-                        Text("No market named \"" + query + "\"").font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: .infinity).frame(height: 56)
+                        Text("No market named \"" + query + "\"").font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity).frame(height: 44)
                     } else {
                         VStack(spacing: 0) { ForEach(hits) { CompactRow(listed: $0) } }.padding(4).background(RaisedShape(radius: 18))
                     }

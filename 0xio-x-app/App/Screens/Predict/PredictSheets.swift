@@ -10,7 +10,7 @@ enum PredictSheetSize {
 struct SheetTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.x(20, .heavy)).tracking(-0.2).frame(maxWidth: .infinity).frame(height: 24).padding(.top, 28).padding(.bottom, 14)
+        Text(text).font(.x(.title)).tracking(-0.2).frame(maxWidth: .infinity).frame(height: 24).padding(.top, 28).padding(.bottom, 14)
     }
 }
 
@@ -109,16 +109,16 @@ struct PredictTradeSheet: View {
                         .padding(3).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(X.card))
                 } else {
                     Text(action == .sell ? "Sell " + side.label : side.label + " to " + (side == .yes ? Outcome.no : .yes).label)
-                        .font(.x(20, .heavy)).tracking(-0.2).frame(maxWidth: .infinity).frame(height: 44)
+                        .font(.x(.title)).tracking(-0.2).frame(maxWidth: .infinity).frame(height: 44)
                 }
             }
             .padding(.top, 24).padding(.bottom, 8)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Format.typedAmount(draft.amount.isEmpty ? "0" : draft.amount)).font(.x(44, .heavy)).tracking(-1.3).monospacedDigit()
+                Text(Format.typedAmount(draft.amount.isEmpty ? "0" : draft.amount)).font(.x(.display)).tracking(-0.6).monospacedDigit()
                     .contentTransition(.numericText()).animation(X.fade, value: draft.amount)
-                Text(action == .buy ? "USDC" : side.label).font(.x(18, .bold)).foregroundStyle(X.muted)
+                Text(action == .buy ? "USDC" : side.label).font(.x(.title)).foregroundStyle(X.muted)
             }
-            .lineLimit(1).minimumScaleFactor(0.5).frame(height: 52)
+            .lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
             Group {
                 if let error { Text(error).foregroundStyle(X.down) }
                 else if units > 0, q == nil { Text(store.config == nil ? "Predict unavailable" : "Trading closed").foregroundStyle(X.down) }
@@ -126,7 +126,7 @@ struct PredictTradeSheet: View {
                 else if action == .switchSide { Text("No fee").foregroundStyle(X.muted) }
                 else { Text(" ") }
             }
-            .font(.x(14, .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 20).padding(.top, 2)
+            .font(.x(.value)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 20).padding(.top, 2)
             KVCard {
                 KVRow(label: "Price") {
                     HStack(spacing: 6) {
@@ -142,14 +142,14 @@ struct PredictTradeSheet: View {
             HStack(spacing: 6) {
                 ForEach(action == .buy ? ["1", "2", "5", "max"] : ["25", "50", "max"], id: \.self) { k in
                     Button { quick(k) } label: {
-                        Text(label(k)).font(.x(14, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 36)
+                        Text(label(k)).font(.x(.value, .semibold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 36)
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(X.card))
                     }
                     .pressable(0.96)
                 }
             }
             .padding(.top, 10)
-            Keypad(keyHeight: 44) { k in update { $0.amount = AmountInput.press(k, to: $0.amount, maxDecimals: 2) } }.padding(.top, 6)
+            Keypad { k in update { $0.amount = AmountInput.press(k, to: $0.amount, maxDecimals: 2) } }.padding(.top, 6)
             Group {
                 if needsFunds { InkKey(title: "Transfer in") { model.sheet = nil; model.openTransferIn() } }
                 else {
@@ -164,7 +164,7 @@ struct PredictTradeSheet: View {
 
     func sideKey(_ o: Outcome, _ p: Double) -> some View {
         Button { update { $0.side = o } } label: {
-            Text(o.label + " " + PredictFormat.cents(p)).font(.x(15, .heavy)).foregroundStyle(side == o ? X.paper : X.muted)
+            Text(o.label + " " + PredictFormat.cents(p)).font(.x(.body)).foregroundStyle(side == o ? X.paper : X.muted)
                 .frame(maxWidth: .infinity).frame(height: 38)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(side == o ? (o == .yes ? X.up : X.down) : .clear))
                 .contentShape(Rectangle())
@@ -237,7 +237,7 @@ struct PredictTradeSheet: View {
             }
             .opacity(!prepared && problem == nil ? 0.5 : 1)
             .animation(X.fade, value: prepared)
-            Text(problem ?? " ").font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 26).padding(.top, 14)
+            Text(problem ?? " ").font(.x(.value)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 26).padding(.top, 14)
             SlideSlot(label: action == .buy ? "Slide to buy" : action == .sell ? "Slide to sell" : "Slide to switch", ready: prepared && problem == nil) { confirm() }
         }
         .task(id: draft.amount + draft.side.rawValue) { await prepare() }
@@ -280,7 +280,7 @@ struct SlideSlot: View {
             if ready {
                 SlideToConfirm(label: label) { action() }.transition(.opacity)
             } else {
-                Text(label).font(.x(17, .bold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                Text(label).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
             }
         }
         .frame(height: 64)
@@ -324,7 +324,7 @@ struct PredictSettleSheet: View {
                 KVRow("Network", store.networkLabel)
             }
             .opacity(!prepared && problem == nil ? 0.5 : 1)
-            Text(problem ?? " ").font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(1).frame(height: 26).padding(.top, 14)
+            Text(problem ?? " ").font(.x(.value)).foregroundStyle(X.down).lineLimit(1).frame(height: 26).padding(.top, 14)
             SlideSlot(label: action == .claim ? "Slide to claim" : "Slide to redeem", ready: prepared && problem == nil) { confirm() }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -388,7 +388,7 @@ struct PredictListSheet: View {
     }
 
     func empty(_ t: String) -> some View {
-        Text(t).font(.x(15, .bold)).foregroundStyle(X.muted).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).frame(height: 56)
+        Text(t).font(.x(.body)).foregroundStyle(X.muted).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(X.well))
     }
 }

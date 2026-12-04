@@ -121,8 +121,8 @@ struct SignalGallery: View {
         .padding(14).background(Color(hex: 0x1A1917), in: RoundedRectangle(cornerRadius: 24))
         HStack(spacing: 12) {
             MoodArc(value: Double(b?.value ?? 0), dots: 11, dot: 9, dark: true).frame(width: 30)
-            Text("Mood entered " + MoodMath.word(b?.value ?? 0).lowercased()).font(.x(15, .bold)).foregroundStyle(X.paper).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Text(String(b?.value ?? 0)).font(.x(15, .bold)).foregroundStyle(X.islandValue).monospacedDigit().fixedSize()
+            Text("Mood entered " + MoodMath.word(b?.value ?? 0).lowercased()).font(.x(.body)).foregroundStyle(X.paper).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(String(b?.value ?? 0)).font(.x(.body)).foregroundStyle(X.islandValue).monospacedDigit().fixedSize()
         }
         .padding(.horizontal, 18).frame(width: width - 24, height: 64).background(Color.black, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     }

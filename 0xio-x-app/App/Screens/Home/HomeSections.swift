@@ -22,7 +22,7 @@ struct SectionBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(section.name).font(.x(20, .heavy)).lineLimit(1)
+                Text(section.name).font(.x(.title)).lineLimit(1)
                 Spacer(minLength: 8)
                 if section == .positions { SortPill() }
                 if edit, let handle {
@@ -58,7 +58,7 @@ struct SortPill: View {
             Toggle("Pin red to the top", isOn: Binding(get: { st.pinRed }, set: { v in model.signals.update { $0.pinRed = v } }))
         } label: {
             HStack(spacing: 6) {
-                Text(st.positionSort.label).font(.x(15, .semibold))
+                Text(st.positionSort.label).font(.x(.body, .medium))
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(X.ink)
@@ -124,13 +124,13 @@ struct PositionLineRow: View {
             HStack(spacing: 10) {
                 CoinIcon(symbol: p.symbol, size: 26)
                 Text(p.symbol + " " + Format.leverageShort((p.leverage * 10).rounded() / 10) + " " + p.side.rawValue)
-                    .font(.x(15, .bold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.x(.body)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                 Text(line.odds.map(OddsMath.percent) ?? LiveRisk.percent(line.distance))
-                    .font(.x(15, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                    .font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize()
                     .foregroundStyle(red ? X.paper : line.odds == nil ? X.muted : line.level == .md ? X.down : X.ink)
                     .frame(width: 52, alignment: .trailing)
                     .accessibilityLabel(line.odds == nil ? "to liquidation" : "liquidation odds 24h")
-                Text(Format.signedUSD(line.pnl)).font(.x(15, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                Text(Format.signedUSD(line.pnl)).font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize()
                     .foregroundStyle(red ? X.paper : line.pnl < 0 ? X.down : X.up)
                     .frame(width: 76, alignment: .trailing)
                 if let handle { DragHandle(light: red).gesture(handle).padding(.trailing, -10).accessibilityLabel("Reorder " + p.symbol) }

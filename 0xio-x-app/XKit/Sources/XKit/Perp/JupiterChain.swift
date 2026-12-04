@@ -18,6 +18,7 @@ public enum JupiterProgram {
     static let decreaseMarketIx: [UInt8] = [74, 198, 195, 86, 193, 99, 1, 79]
     static let decreaseRequestIx: [UInt8] = [105, 64, 201, 82, 250, 14, 109, 77]
     static let closeRequestIx: [UInt8] = [122, 130, 33, 18, 211, 44, 161, 58]
+    static let updateRequestIx: [UInt8] = [144, 200, 249, 255, 108, 217, 249, 116]
 
     static func pda(_ seeds: [[UInt8]]) -> PublicKey? { PublicKey.findProgramAddress(seeds, program: id)?.0 }
 
@@ -64,16 +65,24 @@ public enum JupiterProgram {
     }
 
     public static func triggerRequest(owner: PublicKey, position p: JupiterPosition, custody c: JupiterCustody, desiredMint: PublicKey, triggerPrice: UInt64, above: Bool,
-                                      counter: UInt64) -> (Instruction, PublicKey)? {
+                                      counter: UInt64, sizeUsd: UInt64? = nil) -> (Instruction, PublicKey)? {
         guard c.address == p.custody, let req = request(position: p.address, counter: counter, change: .decrease),
               let reqAta = PublicKey.associatedTokenAddress(owner: req, mint: desiredMint), let receiving = PublicKey.associatedTokenAddress(owner: owner, mint: desiredMint) else { return nil }
-        let data = decreaseRequestIx + Bytes.u64(0) + Bytes.u64(0) + [JupiterRequestType.trigger.rawValue] + Bytes.option(nil) + Bytes.option(nil) + Bytes.option(triggerPrice)
-            + [1, above ? 1 : 0] + [1, 1] + Bytes.u64(counter)
+        let data = decreaseRequestIx + Bytes.u64(0) + Bytes.u64(sizeUsd ?? 0) + [JupiterRequestType.trigger.rawValue] + Bytes.option(nil) + Bytes.option(nil) + Bytes.option(triggerPrice)
+            + [1, above ? 1 : 0] + [1, sizeUsd == nil ? 1 : 0] + Bytes.u64(counter)
         return (Instruction(program: id, accounts: [
             AccountMeta(owner, signer: true, writable: true), AccountMeta(receiving, writable: true), AccountMeta(perpetuals), AccountMeta(pool),
             AccountMeta(p.address), AccountMeta(req, writable: true), AccountMeta(reqAta, writable: true), AccountMeta(p.custody), AccountMeta(c.agOracle),
             AccountMeta(c.oracle), AccountMeta(p.collateralCustody), AccountMeta(desiredMint),
         ] + tail, data: data), req)
+    }
+
+    public static func updateTriggerRequest(owner: PublicKey, request address: PublicKey, _ r: JupiterPositionRequest, custody c: JupiterCustody, triggerPrice: UInt64) -> Instruction? {
+        guard r.owner == owner, r.type == .trigger, c.address == r.custody else { return nil }
+        return Instruction(program: id, accounts: [
+            AccountMeta(owner, signer: true), AccountMeta(perpetuals), AccountMeta(pool), AccountMeta(r.position), AccountMeta(address, writable: true),
+            AccountMeta(r.custody), AccountMeta(c.agOracle), AccountMeta(c.oracle),
+        ], data: updateRequestIx + Bytes.u64(r.sizeUsdDelta) + Bytes.u64(triggerPrice))
     }
 
     // The live program takes one more optional account than its published IDL, between the ATA program and the event authority.

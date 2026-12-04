@@ -6,7 +6,7 @@ struct TestTag: View {
     var body: some View {
         #if BETA
         Text("Test")
-            .font(.x(small ? 11 : 12, .bold))
+            .font(.x(.caption, .semibold))
             .foregroundStyle(X.muted)
             .padding(.horizontal, 6)
             .frame(height: 20)

@@ -47,7 +47,7 @@ struct LendView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if store.blocked {
                     if !store.position.isEmpty { LendSummary() }
-                    Text("Lend is not available in your region").font(.x(17, .bold)).foregroundStyle(X.muted)
+                    Text("Lend is not available in your region").font(.x(.title)).foregroundStyle(X.muted)
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
                     markets
@@ -83,9 +83,9 @@ struct LendView: View {
         }
         .padding(.top, 10)
         HStack(spacing: 10) {
-            Text("More markets").font(.x(22, .heavy)).tracking(-0.44).lineLimit(1)
+            Text("More markets").font(.x(.title)).tracking(-0.3).lineLimit(1)
             Spacer(minLength: 0)
-            Text(ready ? Format.group(Double(rest.count), digits: 0) + " markets" : " ").font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
+            Text(ready ? Format.group(Double(rest.count), digits: 0) + " markets" : " ").font(.x(.value, .semibold)).foregroundStyle(X.muted).lineLimit(1)
         }
         .frame(height: 44)
         .padding(.top, 36).padding(.bottom, 12)
@@ -94,8 +94,8 @@ struct LendView: View {
         }
         if ready && !all && rest.count > LendBrowse.gridCount {
             Button { withAnimation(X.fade) { all = true } } label: {
-                Text(Format.group(Double(rest.count - LendBrowse.gridCount), digits: 0) + " more markets").font(.x(14, .bold)).foregroundStyle(X.muted).lineLimit(1)
-                    .padding(.horizontal, 16).frame(height: 36)
+                Text(Format.group(Double(rest.count - LendBrowse.gridCount), digits: 0) + " more markets").font(.x(.value, .semibold)).foregroundStyle(X.muted).lineLimit(1)
+                    .padding(.horizontal, 12).frame(height: 28)
                     .background(X.well, in: Capsule())
             }
             .buttonStyle(PressStyle(scale: 0.96))
@@ -112,7 +112,7 @@ struct LendNav: View {
         HStack(spacing: 4) {
             Button { model.pop() } label: { XIcon(name: .back, size: 20).frame(width: 44, height: 44) }
                 .pressable(0.9).accessibilityLabel("Back")
-            Text(back).font(.x(17, .bold))
+            Text(back).font(.x(.title))
         }
         .frame(height: 44)
         .padding(.leading, -10)
@@ -129,11 +129,11 @@ struct LiRow<Mid: View, After: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(label).font(.x(15, .semibold)).foregroundStyle(onInk ? X.inkLabel : X.muted).lineLimit(1).truncationMode(.tail)
+            Text(label).font(.x(.body, .medium)).foregroundStyle(onInk ? X.inkLabel : X.muted).lineLimit(1).truncationMode(.tail)
             mid
             if !value.isEmpty {
                 Spacer(minLength: 0)
-                Text(value).font(.x(17, .heavy)).foregroundStyle(valueColor).lineLimit(1).fixedSize().monospacedDigit()
+                Text(value).font(.x(.title)).foregroundStyle(valueColor).lineLimit(1).fixedSize().monospacedDigit()
             }
             after
         }
@@ -158,7 +158,7 @@ struct LendPositionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 LendNav(back: "Lend")
-                Text("Positions").font(.x(34, .heavy)).tracking(-0.7).frame(height: 44).padding(.top, 4).padding(.bottom, 10)
+                Text("Positions").font(.x(.display)).tracking(-0.6).frame(height: 44).padding(.top, 4).padding(.bottom, 10)
                 if !bks.isEmpty {
                     header("Borrows", "APY", "Value")
                     VStack(spacing: 0) {
@@ -197,11 +197,11 @@ struct LendPositionsView: View {
 
     func header(_ a: String, _ b: String, _ c: String) -> some View {
         HStack(spacing: 12) {
-            Text(a).font(.x(17, .heavy)).foregroundStyle(X.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Text(a).font(.x(.title)).foregroundStyle(X.ink).frame(maxWidth: .infinity, alignment: .leading)
             Text(b).frame(width: 76, alignment: .trailing)
             Text(c).frame(width: 84, alignment: .trailing)
         }
-        .font(.x(13, .bold)).foregroundStyle(X.muted).lineLimit(1)
+        .font(.x(.value, .semibold)).foregroundStyle(X.muted).lineLimit(1)
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
     }
 
@@ -211,8 +211,8 @@ struct LendPositionsView: View {
             Text(b).frame(width: 76, alignment: .trailing)
             Text(c).frame(width: 84, alignment: .trailing)
         }
-        .font(.x(16, .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
-        .padding(.horizontal, 16).frame(minHeight: 50)
+        .font(.x(.body)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+        .padding(.horizontal, 16).frame(minHeight: 44)
     }
 }
 
@@ -231,9 +231,9 @@ struct LendMarketView: View {
                     LendNav(back: fromPositions ? "Positions" : "Lend")
                     HStack(alignment: .center, spacing: 10) {
                         CoinIcon(symbol: k, size: 32)
-                        Text(k).font(.x(34, .heavy)).tracking(-0.7).lineLimit(1)
+                        Text(k).font(.x(.display)).tracking(-0.6).lineLimit(1)
                         Spacer(minLength: 4)
-                        Rolling(text: Format.usd(price), font: .x(20, .bold), tick: price).fixedSize()
+                        Rolling(text: Format.usd(price), font: .x(.title), tick: price).fixedSize()
                     }
                     .frame(height: 44).padding(.top, 4).padding(.bottom, 10)
                     if dep > 0 || bor > 0 {
@@ -291,7 +291,7 @@ struct LendMarketView: View {
 
     func withdraw(wide: Bool) -> some View {
         Button { model.sheet = .lend(.withdraw, symbol) } label: {
-            Text("Withdraw").font(.x(15, .semibold)).foregroundStyle(X.paper).lineLimit(1).fixedSize()
+            Text("Withdraw").font(.x(.body, .medium)).foregroundStyle(X.paper).lineLimit(1).fixedSize()
                 .padding(.horizontal, 16).frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
                 .background(X.paper.opacity(0.12), in: Capsule())
         }
@@ -300,12 +300,12 @@ struct LendMarketView: View {
 
     func stat(_ label: String, _ value: String, ink: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.x(13, .bold)).foregroundStyle(ink ? X.inkLabel : X.muted).lineLimit(1).fixedSize()
+            Text(label).font(.x(.value, .semibold)).foregroundStyle(ink ? X.inkLabel : X.muted).lineLimit(1).fixedSize()
             Spacer(minLength: 0)
-            Text(value).font(.x(24, .heavy)).foregroundStyle(ink ? X.inkUp : X.ink).lineLimit(1).fixedSize()
+            Text(value).font(.x(.display)).foregroundStyle(ink ? X.inkUp : X.ink).lineLimit(1).fixedSize()
         }
         .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 56)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .background { if ink { InkShape(radius: 18) } else { RaisedShape(radius: 18) } }
     }
 }
@@ -321,19 +321,19 @@ struct LendActionBar: View {
         let open = !model.lend.blocked
         VStack(spacing: 6) {
             Text(open && r.canBorrow && holds && other && !owes ? "Withdraw your " + r.name + " deposit to borrow " + r.name : " ")
-                .font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
+                .font(.x(.value)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
             HStack(spacing: 8) {
-                if open && !owes { PrimaryButton(title: "Deposit", enabled: r.active, height: 52) { model.sheet = .lend(.deposit, k) } }
+                if open && !owes { PrimaryButton(title: "Deposit", enabled: r.active) { model.sheet = .lend(.deposit, k) } }
                 if open && r.canBorrow && !owes {
                     if other {
-                        PrimaryButton(title: "Borrow", enabled: !holds, dark: false, height: 52) { model.sheet = .lend(.borrow, k) }
+                        PrimaryButton(title: "Borrow", enabled: !holds, dark: false) { model.sheet = .lend(.borrow, k) }
                     } else {
-                        PrimaryButton(title: "Add collateral", dark: false, height: 52) { model.sheet = .collateralPick(k) }
+                        PrimaryButton(title: "Add collateral", dark: false) { model.sheet = .collateralPick(k) }
                     }
                 }
                 if owes {
-                    if open { PrimaryButton(title: "Borrow", enabled: other, dark: false, height: 52) { model.sheet = .lend(.borrow, k) } }
-                    PrimaryButton(title: "Repay", height: 52) { model.sheet = .lend(.repay, k) }
+                    if open { PrimaryButton(title: "Borrow", enabled: other, dark: false) { model.sheet = .lend(.borrow, k) } }
+                    PrimaryButton(title: "Repay") { model.sheet = .lend(.repay, k) }
                 }
             }
         }

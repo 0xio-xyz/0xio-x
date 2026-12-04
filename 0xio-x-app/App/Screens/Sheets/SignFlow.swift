@@ -21,7 +21,7 @@ struct SignFlow: View {
         ZStack {
             switch stage {
             case .review: review(r).transition(.opacity)
-            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(26, .heavy)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(.display)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
             case .sending: sending(r).transition(.opacity)
             case .done: done(r).transition(.opacity)
             }
@@ -44,7 +44,7 @@ struct SignFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             if showBack { BackButton(action: back).padding(.leading, -8).padding(.top, 20) } else { Color.clear.frame(height: 64) }
             HStack(spacing: 8) {
-                Text(r?.title ?? "").font(.x(30, .heavy)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.6)
+                Text(r?.title ?? "").font(.x(.display)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.6)
                 if practiceAction { PracticeMark(size: 18) }
                 if action.onTestEngine { TestTag() }
             }
@@ -58,14 +58,14 @@ struct SignFlow: View {
                     .raised(X.r1)
                     if let vis = r?.onChain, !vis.isEmpty {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("On chain").font(.x(13, .heavy)).foregroundStyle(X.muted).frame(height: 36)
+                            Text("On chain").font(.x(.value, .semibold)).foregroundStyle(X.muted).frame(height: 36)
                             ForEach(vis) { v in
                                 HStack {
-                                    Text(v.label).font(.x(15, .semibold)).foregroundStyle(X.muted)
+                                    Text(v.label).font(.x(.body, .medium)).foregroundStyle(X.muted)
                                     Spacer()
                                     HStack(spacing: 8) {
                                         Quad(state: v.hidden ? .hiddenMark : .visibleMark, size: 5)
-                                        Text(v.hidden ? "Hidden" : "Visible").font(.x(16, .bold)).foregroundStyle(v.hidden ? X.accent : X.ink)
+                                        Text(v.hidden ? "Hidden" : "Visible").font(.x(.body)).foregroundStyle(v.hidden ? X.accent : X.ink)
                                     }
                                 }
                                 .frame(height: 36)
@@ -80,9 +80,9 @@ struct SignFlow: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 6) {
                 let blocked = r?.block
-                Text(blocked ?? error ?? " ").font(.x(15, .bold)).foregroundStyle(X.down).frame(height: 24).opacity(blocked == nil && error == nil ? 0 : 1).lineLimit(2).minimumScaleFactor(0.8)
+                Text(blocked ?? error ?? " ").font(.x(.body)).foregroundStyle(X.down).frame(height: 24).opacity(blocked == nil && error == nil ? 0 : 1).lineLimit(2).minimumScaleFactor(0.8)
                 if blocked != nil {
-                    Text(r?.verb ?? "").font(.x(17, .bold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(r?.verb ?? "").font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
                         .accessibilityAddTraits(.isButton).accessibilityValue("Not available")
                 } else {
                     SlideToConfirm(label: r?.verb ?? "") { confirm(r) }
@@ -101,8 +101,8 @@ struct SignFlow: View {
                     Quad(state: step > i ? .done : step == i ? .now : .off, size: 7)
                 }
             }
-            Text(step < steps.count ? steps[step] : "").font(.x(26, .heavy)).tracking(-0.5).frame(height: 32).contentTransition(.opacity)
-            Text(r?.subtitle ?? "").font(.x(16, .semibold)).foregroundStyle(X.muted).frame(height: 22)
+            Text(step < steps.count ? steps[step] : "").font(.x(.display)).tracking(-0.5).frame(height: 32).contentTransition(.opacity)
+            Text(r?.subtitle ?? "").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 22)
         }
         .padding(.bottom, 120)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -114,10 +114,10 @@ struct SignFlow: View {
             Spacer()
             MarkView(size: 84).transition(.scale(scale: 0.4).combined(with: .opacity))
             HStack(spacing: 8) {
-                Text(r?.done ?? "").font(.x(26, .heavy)).tracking(-0.5)
+                Text(r?.done ?? "").font(.x(.display)).tracking(-0.5)
                 if practiceAction { PracticeMark(size: 18) }
             }
-            Text(r?.subtitle ?? "").font(.x(16, .semibold)).foregroundStyle(X.muted)
+            Text(r?.subtitle ?? "").font(.x(.body, .medium)).foregroundStyle(X.muted)
             Spacer()
             PrimaryButton(title: "Done", action: close).padding(.horizontal, 20).padding(.bottom, 24)
         }
@@ -199,14 +199,14 @@ struct AlertAsk: View {
     let answer: (Bool) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Alert me before liquidation").font(.x(17, .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text("Alert me before liquidation").font(.x(.title, .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button { answer(false) } label: {
-                    Text("Not now").font(.x(16, .semibold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 48).well(24)
+                    Text("Not now").font(.x(.body, .medium)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 48).well(24)
                 }
                 .pressable()
                 Button { answer(true) } label: {
-                    Text("Allow").font(.x(16, .semibold)).foregroundStyle(X.paper).frame(maxWidth: .infinity).frame(height: 48)
+                    Text("Allow").font(.x(.body, .medium)).foregroundStyle(X.paper).frame(maxWidth: .infinity).frame(height: 48)
                 }
                 .buttonStyle(DepthPress(radius: 24, ink: true, small: false))
             }

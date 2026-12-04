@@ -19,17 +19,17 @@ struct QuietHours: View {
         shown.quietFrom = from; shown.quietTo = to
         return VStack(spacing: 0) {
             HStack {
-                Text("Quiet hours").font(.x(15.5))
+                Text("Quiet hours").font(.x(.body, .regular))
                 Spacer()
                 Toggle("Quiet hours", isOn: Binding(get: { s.quietOn }, set: { v in withAnimation(X.fade) { model.alerts.update { $0.quietOn = v } } }))
                     .labelsHidden().tint(X.ink)
             }
-            .frame(height: 50)
+            .frame(height: 44)
             HStack(alignment: .firstTextBaseline) {
-                Text(s.quietOn ? shown.quietLabel(twelveHour: twelveHour) : "Off").font(.x(20, .bold)).monospacedDigit()
+                Text(s.quietOn ? shown.quietLabel(twelveHour: twelveHour) : "Off").font(.x(.title)).monospacedDigit()
                     .foregroundStyle(s.quietOn ? X.ink : X.muted).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
-                Text(s.quietOn ? shown.quietLength : " ").font(.x(14)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).fixedSize()
+                Text(s.quietOn ? shown.quietLength : " ").font(.x(.value, .regular)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).fixedSize()
             }
             .frame(height: 28).padding(.top, 2)
             GeometryReader { g in track(width: g.size.width, from: from, to: to) }
@@ -56,7 +56,7 @@ struct QuietHours: View {
                 Rectangle().fill(h % 6 == 0 ? Color(hex: 0x9A978E) : Color(hex: 0xCFCCC3)).frame(width: 1, height: h % 6 == 0 ? 9 : 5).offset(x: x(h * 60) - 0.5, y: 50)
             }
             ForEach([0, 6, 12, 18, 24], id: \.self) { h in
-                Text(QuietMath.tick(h, twelveHour: twelveHour)).font(.x(12, .semibold)).foregroundStyle(X.muted).monospacedDigit().fixedSize()
+                Text(QuietMath.tick(h, twelveHour: twelveHour)).font(.x(.caption)).foregroundStyle(X.muted).monospacedDigit().fixedSize()
                     .frame(width: 40).offset(x: x(h * 60) - 20, y: 62)
             }
             handle(.from, at: from, other: to, x: x, width: w)

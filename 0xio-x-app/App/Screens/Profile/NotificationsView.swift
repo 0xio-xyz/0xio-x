@@ -14,11 +14,11 @@ struct NotificationsView: View {
                     }
                     .pressable(0.9)
                     .accessibilityLabel("Back")
-                    Text("Profile").font(.x(17, .bold))
+                    Text("Profile").font(.x(.title))
                 }
                 .frame(height: 44)
                 .padding(.leading, -8)
-                Text("Notifications").font(.x(30, .heavy)).tracking(-0.3).frame(height: 38).padding(.top, 6).padding(.bottom, 12)
+                Text("Notifications").font(.x(.display)).tracking(-0.3).frame(height: 38).padding(.top, 6).padding(.bottom, 12)
                 SignalAlerts().padding(.bottom, 22)
                 TradeAlerts().padding(.bottom, 22)
                 if model.alerts.permission == .denied {
@@ -65,17 +65,17 @@ struct NotificationsView: View {
     }
 
     func label(_ t: String) -> some View {
-        Text(t).font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4).padding(.bottom, 10)
+        Text(t).font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4).padding(.bottom, 10)
     }
 
     func row(_ title: String, _ value: String, on: Bool, ink: Bool = false) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.x(16, .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-            Text(value).font(.x(14, .semibold)).lineLimit(1).fixedSize()
+            Text(title).font(.x(.body, .medium)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+            Text(value).font(.x(.value)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(on ? (ink ? X.paper : X.ink) : X.muted)
         .padding(.horizontal, 16)
-        .frame(height: 56)
+        .frame(height: 44)
         .background {
             if on && ink { InkShape(radius: 18) } else if on { RaisedShape(radius: 18, small: true) } else { WellShape(radius: 18) }
         }

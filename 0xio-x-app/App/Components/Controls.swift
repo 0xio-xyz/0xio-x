@@ -3,7 +3,7 @@ import XKit
 
 struct Keypad: View {
     var allowDot = true
-    var keyHeight: CGFloat = 56
+    var keyHeight: CGFloat = 42
     var keyFill: Color = .clear
     let press: (String) -> Void
     @State private var taps = 0
@@ -18,7 +18,7 @@ struct Keypad: View {
                     press(k)
                 } label: {
                     Group {
-                        if k == "del" { XIcon(name: .delete, size: 26) } else { Text(k).font(.x(25, .medium)) }
+                        if k == "del" { XIcon(name: .delete, size: 26) } else { Text(k).font(.x(.title, .medium)) }
                     }
                     .foregroundStyle(X.ink)
                     .frame(maxWidth: .infinity)
@@ -48,10 +48,10 @@ struct SlideToConfirm: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(X.card)
                 Capsule().fill(X.accent.opacity(0.18)).frame(width: Geo.length(x + 64))
-                Text(label).font(.x(17, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).padding(.leading, 40).lineLimit(1).minimumScaleFactor(0.7)
+                Text(label).font(.x(.title)).foregroundStyle(X.ink).frame(maxWidth: .infinity).padding(.leading, 40).lineLimit(1).minimumScaleFactor(0.7)
                 Circle().fill(X.ink)
                     .frame(width: 56, height: 56)
-                    .overlay(Image(systemName: "arrow.right").font(.x(19, .bold)).foregroundStyle(X.paper))
+                    .overlay(Image(systemName: "arrow.right").font(.system(size: 19, weight: .bold)).foregroundStyle(X.paper))
                     .offset(x: 4 + x)
                     .gesture(
                         DragGesture(minimumDistance: 0)
@@ -85,7 +85,7 @@ struct Seg<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     var height: CGFloat = 40
-    var font: Font = .x(15, .bold)
+    var font: Font = .x(.body)
     var pill: (T) -> Color = { _ in X.ink }
     var background: Color = X.card
     @Namespace private var ns
@@ -129,10 +129,10 @@ struct InfoRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(label).font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1)
+            Text(label).font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1)
                 .layoutPriority(valueGivesWay ? 1 : 0)
             Spacer(minLength: 8)
-            Text(value).font(.x(16, .bold)).foregroundStyle(color ?? (accent ? X.accent : X.ink))
+            Text(value).font(.x(.body)).foregroundStyle(color ?? (accent ? X.accent : X.ink))
                 .lineLimit(1).truncationMode(.middle).minimumScaleFactor(valueGivesWay ? 1 : 0.85).monospacedDigit()
                 .layoutPriority(valueGivesWay ? 0 : 1)
                 .contentTransition(.numericText())
@@ -206,9 +206,9 @@ struct SectionTitle: View {
     var trailingColor: Color = X.ink
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.x(21, .heavy)).tracking(-0.4)
+            Text(title).font(.x(.title)).tracking(-0.3)
             Spacer()
-            if let t = trailing { Rolling(text: t, font: .x(16, .bold), color: trailingColor) }
+            if let t = trailing { Rolling(text: t, font: .x(.body), color: trailingColor) }
         }
         .frame(height: 28)
         .padding(.top, 28)
@@ -220,7 +220,7 @@ struct BackButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "chevron.left").font(.x(20, .bold)).foregroundStyle(X.ink).frame(width: 44, height: 44)
+            Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).foregroundStyle(X.ink).frame(width: 44, height: 44)
         }
         .pressable(0.9)
         .accessibilityLabel("Back")
@@ -231,7 +231,7 @@ struct DataCredit: View {
     static let url = URL(string: "https://www.coingecko.com/en/api/?utm_source=0xio-x&utm_medium=referral")!
     var body: some View {
         Button { UIApplication.shared.open(Self.url) } label: {
-            Text("Data by CoinGecko API").font(.x(12, .semibold)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text("Data by CoinGecko API").font(.x(.caption)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(height: 16, alignment: .leading)
                 .padding(.vertical, 14).contentShape(Rectangle()).padding(.vertical, -14)
         }

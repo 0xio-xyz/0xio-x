@@ -157,7 +157,7 @@ struct LoginView: View {
                     Text("Every market.")
                     (Text("Privately ").foregroundColor(Color(hex: 0xA9A79F)) + Text("yours."))
                 }
-                .font(.x(headSize, .heavy)).tracking(-0.6)
+                .font(.x(.display)).tracking(-0.6)
                 .lineSpacing(headSize * 0.1)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .frame(width: Geo.length(geo.size.width - 48), alignment: .leading)
@@ -165,13 +165,13 @@ struct LoginView: View {
                 .offset(x: 24)
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(model.online ? X.down : X.muted).frame(width: 8, height: 8)
-                    Text(model.online ? (failure ?? "") : "Offline").font(.x(15, .bold)).foregroundStyle(model.online ? X.down : X.muted).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(model.online ? (failure ?? "") : "Offline").font(.x(.body)).foregroundStyle(model.online ? X.down : X.muted).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .frame(width: geo.size.width, height: 22)
                 .offset(y: full - buttonBottom - buttonH - 23 - top)
                 .opacity(!model.online || !(failure ?? "").isEmpty ? 1 : 0)
                 Button { withAnimation(X.sheetMove) { stage = .email } } label: {
-                    Text("Continue").font(.x(17, .semibold))
+                    Text("Continue").font(.x(.title, .semibold))
                         .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: buttonH).foregroundStyle(X.paper)
                 }
                 .buttonStyle(DepthPress(radius: 24, ink: true, small: false))
@@ -186,7 +186,7 @@ struct LoginView: View {
 
     var altRow: some View {
         VStack(spacing: 4) {
-            Text("or").font(.x(15, .medium)).foregroundStyle(X.muted).frame(height: 28).padding(.top, 4)
+            Text("or").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 28).padding(.top, 4)
             HStack(spacing: 8) {
                 if AppConfig.googleSignIn {
                     Button { oauth(.google) } label: { GoogleG().frame(width: 22, height: 22).frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: 48) }

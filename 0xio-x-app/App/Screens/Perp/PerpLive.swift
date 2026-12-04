@@ -26,9 +26,9 @@ struct VelocityMarketPanel: View {
 
     func row(_ l: String, _ v: String, color: Color = X.ink) -> some View {
         HStack(spacing: 4) {
-            Text(l).font(.x(narrow ? 11 : 12)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(l).font(.x(.caption, .regular)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 2)
-            Rolling(text: v, font: .x(narrow ? 12 : 13, .semibold), color: color).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
+            Rolling(text: v, font: .x(narrow ? .caption : .value), color: color).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
         }
         .frame(height: 30)
     }
@@ -52,22 +52,22 @@ struct VelocityAccountTile: View {
         VStack(spacing: 4) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Free margin").font(.x(13)).foregroundStyle(X.muted)
-                    Rolling(text: Format.usd(store.free) + " USDT", font: .x(20, .medium)).minimumScaleFactor(0.6)
+                    Text("Free margin").font(.x(.value, .regular)).foregroundStyle(X.muted)
+                    Rolling(text: Format.usd(store.free) + " USDT", font: .x(.title, .medium)).minimumScaleFactor(0.6)
                 }
                 Spacer(minLength: 4)
                 Button { if let id = store.accountID { model.sheet = .margin(id) } } label: {
-                    Text("Add").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    Text("Add").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                 }
-                .buttonStyle(DepthPress(radius: 18))
+                .buttonStyle(DepthPress(radius: 14))
                 .fixedSize()
                 Button {
                     let all = !store.hasOpen
                     withdraw = PerpSheet(intent: .withdraw(all ? nil : UInt64(max(0, (store.free * 0.99 * 100).rounded(.down) * 10_000))))
                 } label: {
-                    Text(store.hasOpen ? "Remove" : "Withdraw").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    Text(store.hasOpen ? "Remove" : "Withdraw").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                 }
-                .buttonStyle(DepthPress(radius: 18))
+                .buttonStyle(DepthPress(radius: 14))
                 .fixedSize()
                 .disabled(store.collateral <= 0)
             }
@@ -79,9 +79,9 @@ struct VelocityAccountTile: View {
                 kv("Margin ratio", ratio.map { Format.apy($0, digits: 0) } ?? "None")
                 kv("To liquidation", near.map { String(format: "%.1f%%", $0 * 100) } ?? "None")
                 HStack(spacing: 8) {
-                    Text("Margin used").font(.x(14)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Margin used").font(.x(.value, .regular)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 2) { ForEach(0..<18, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < f * 18 ? X.ink : X.off).frame(width: 6, height: 6) } }
-                    Text(Format.apy(f, digits: 0)).font(.x(14, .medium)).monospacedDigit()
+                    Text(Format.apy(f, digits: 0)).font(.x(.value)).monospacedDigit()
                 }
                 .frame(height: 30)
             }
@@ -98,6 +98,6 @@ struct VelocityAccountTile: View {
     }
 
     func kv(_ l: String, _ v: String) -> some View {
-        HStack { Text(l).font(.x(14)).foregroundStyle(X.muted); Spacer(); Rolling(text: v, font: .x(14, .medium)) }.frame(height: 30)
+        HStack { Text(l).font(.x(.value, .regular)).foregroundStyle(X.muted); Spacer(); Rolling(text: v, font: .x(.value)) }.frame(height: 30)
     }
 }

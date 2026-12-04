@@ -20,7 +20,6 @@ enum Push: Equatable {
 
 enum SheetRoute: Identifiable, Equatable {
     case chooser(String)
-    case spot(String, SpotSide)
     case lend(LendSide, String)
     case collateralPick(String)
     case lendInfo(String)
@@ -40,7 +39,6 @@ enum SheetRoute: Identifiable, Equatable {
     var id: String {
         switch self {
         case .chooser(let s): "chooser-\(s)"
-        case .spot(let s, let d): "spot-\(s)-\(d)"
         case .lend(let k, let s): "lend-\(k)-\(s)"
         case .collateralPick(let s): "pick-" + s
         case .lendInfo(let s): "lend-info-" + s
@@ -95,6 +93,7 @@ final class AppModel {
     let predict: PredictStore
     let lend: LendStore
     let perps: PerpStore
+    let spot: SpotStore
     var inviteMe: InviteMe?
     var gateSession: AuthSession?
     let alerts = AlertCenter()
@@ -132,6 +131,7 @@ final class AppModel {
         predict = PredictStore(source: AppConfig.predictSource(), auth: auth)
         lend = LendStore(source: AppConfig.lendSource(), auth: auth)
         perps = PerpStore(source: PerpStore.defaultSource(), auth: auth)
+        spot = SpotStore(source: AppConfig.predict.map { SwapLiveSource(endpoint: $0) }, endpoint: AppConfig.swap, auth: auth)
         invites = AppConfig.makeInvites(mock: auth.isMock)
         let sink = AppConfig.push(auth: auth)
         live = LiveActivities(sink: sink)
@@ -459,6 +459,7 @@ final class AppModel {
         Task { await predict.start(s) }
         Task { await lend.start(s) }
         Task { await perps.start(s) }
+        spot.start(s)
         if saved == nil, let w = try? await provider.watchlist(for: s), scope == s { watchlist = w }
         Task { await syncInvites(u) }
         #if MOCK
@@ -500,6 +501,7 @@ final class AppModel {
         predict.stop()
         lend.stop()
         perps.stop()
+        spot.stop()
         watchlist = []
         privateShown = false
         pushes = []

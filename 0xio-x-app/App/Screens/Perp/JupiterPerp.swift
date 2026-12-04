@@ -7,11 +7,16 @@ extension JupiterIntent {
         case let .open(m, s, c, l, _): .open(market: m, side: s, collateral: c, leverage: l, slippageBps: bps)
         case let .decrease(m, s, size, _): .decrease(market: m, side: s, sizeUsd: size, slippageBps: bps)
         case let .close(m, s, _): .close(market: m, side: s, slippageBps: bps)
-        case .trigger, .cancel: self
+        case .trigger, .cancel, .edit: self
         }
     }
 
-    var usesSlippage: Bool { if case .trigger = self { false } else if case .cancel = self { false } else { true } }
+    var usesSlippage: Bool {
+        switch self {
+        case .open, .decrease, .close: true
+        case .trigger, .cancel, .edit: false
+        }
+    }
 }
 
 struct JupiterIntentSheet: Identifiable {
@@ -56,7 +61,7 @@ struct JupiterReviewSheet: View {
         ZStack {
             switch stage {
             case .review: review.transition(.opacity)
-            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(26, .heavy)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+            case .face: VStack(spacing: 14) { FaceGlyph(size: 72); Text("Face ID").font(.x(.display)) }.padding(.bottom, 120).frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
             case .result: JupiterResult { finish() }.transition(.opacity)
             }
         }
@@ -75,6 +80,7 @@ struct JupiterReviewSheet: View {
         case .decrease, .close: "Review close"
         case let .trigger(_, _, kind, _): kind == .takeProfit ? "Take profit" : "Stop loss"
         case .cancel: "Cancel order"
+        case .edit: "Review edit"
         }
     }
 
@@ -84,6 +90,7 @@ struct JupiterReviewSheet: View {
         case .decrease, .close: "Slide to close"
         case .trigger: "Slide to set"
         case .cancel: "Slide to cancel"
+        case .edit: "Slide to update"
         }
     }
 
@@ -99,12 +106,12 @@ struct JupiterReviewSheet: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Text(problem ?? " ").font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center).frame(height: 40).padding(.top, 6)
+            Text(problem ?? " ").font(.x(.value)).foregroundStyle(X.down).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center).frame(height: 40).padding(.top, 6)
             ZStack {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: verb) { confirm() }.transition(.opacity)
                 } else {
-                    Text(verb).font(.x(17, .bold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text(verb).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
                 }
             }
             .frame(height: 64)
@@ -115,7 +122,7 @@ struct JupiterReviewSheet: View {
 
     var slippageRow: some View {
         HStack {
-            Text("Max slippage").font(.x(15)).foregroundStyle(X.muted)
+            Text("Max slippage").font(.x(.body, .regular)).foregroundStyle(X.muted)
             Spacer()
             PSeg(items: [(UInt64(50), "0.5%"), (UInt64(100), "1%"), (UInt64(200), "2%")], selection: $slippage, width: 54)
         }
@@ -167,6 +174,11 @@ struct JupiterReviewSheet: View {
                 KVRow("Close fee", usd(r.positionFee + r.impactFee))
                 if let p = r.pnl { KVRow("P&L at trigger", Format.signedUSD(Double(p) / 1e6), color: p >= 0 ? X.up : X.down) }
                 if let g = r.receive { KVRow("You get about", usdc(g)) }
+            case .edit:
+                if let e = r.edit {
+                    EditCompare(edit: e, title: OrderEditText.kind(e.kind) + " " + symbol, size: { Format.usd($0) })
+                    KVRow("Transaction", e.inPlace ? "Modify order" : "Cancel and replace")
+                }
             case .cancel:
                 if let side = r.side { KVRow("Side", side == .long ? "Long" : "Short") }
                 if let t = r.triggerPrice { KVRow("Trigger price", price(t)) }
@@ -190,6 +202,8 @@ struct JupiterReviewSheet: View {
         } catch _ where Task.isCancelled {
         } catch let e as JupiterBuildError {
             problem = JupiterProblem.of(e)
+        } catch let e as OrderEditProblem {
+            problem = OrderEditText.problem(e)
         } catch PerpPrepareError.blocked {
             problem = "Not available in your region"
         } catch {
@@ -229,6 +243,7 @@ struct JupiterResult: View {
             case .decrease, .close: ("Closing", "Closed", "Not closed")
             case .takeProfit, .stopLoss: ("Setting", "Set", "Not set")
             case .cancel: ("Cancelling", "Cancelled", "Not cancelled")
+            case .edit: ("Updating", "Updated", "Not updated")
             }
         }()
         switch j.state {
@@ -246,17 +261,17 @@ struct JupiterResult: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 0) {
                 MarkView(size: 72).opacity(quiet ? 0.5 : 1)
-                Text(title(j)).font(.x(26, .heavy)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
-                Text(j.review.market + "-PERP " + Format.usd(Double(j.review.sizeUsdDelta) / 1e6)).font(.x(15)).foregroundStyle(X.muted).padding(.top, 6)
+                Text(title(j)).font(.x(.display)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
+                Text(j.review.market + "-PERP " + Format.usd(Double(j.review.sizeUsdDelta) / 1e6)).font(.x(.body, .regular)).foregroundStyle(X.muted).padding(.top, 6)
                 Group {
                     switch j.state {
                     case .sending, .keeper:
                         HStack(spacing: 12) { Text(j.state == .keeper && keeper ? "Waiting for the keeper" : "Confirming on Solana"); LoadingDots() }
-                            .font(.x(15, .bold)).foregroundStyle(X.muted)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.card))
+                            .font(.x(.body)).foregroundStyle(X.muted)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.card))
                     case .done(let s):
-                        Text("Done in \(s) s").font(.x(15, .bold)).foregroundStyle(X.paper)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.ink))
+                        Text("Done in \(s) s").font(.x(.body)).foregroundStyle(X.paper)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.ink))
                     case .notDone(let why):
                         note(why == .slippage ? "The price moved past your limit. Nothing was spent." : why == .margin ? "Not enough collateral for this. Nothing was spent."
                              : why == .oracle ? "Jupiter prices are stale right now. Nothing was spent." : why == .onChain ? "It failed on Solana. Only the network fee was spent."
@@ -272,12 +287,12 @@ struct JupiterResult: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 8) {
                 switch j.state {
-                case .sending, .keeper: Color.clear.frame(height: 52)
+                case .sending, .keeper: Color.clear.frame(height: 44)
                 case .notDone, .notConfirmed: InkKey(title: "Done", action: done)
                 case .done:
                     InkKey(title: "Done", action: done)
                     if let s = j.signature, let chain = model.perps.chain, let u = PredictNetwork.explorer(s, chain: chain) {
-                        Button { UIApplication.shared.open(u) } label: { Text("View on Solscan").font(.x(15, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
+                        Button { UIApplication.shared.open(u) } label: { Text("View on Solscan").font(.x(.body)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
                     }
                 }
             }
@@ -289,7 +304,7 @@ struct JupiterResult: View {
     }
 
     func note(_ t: String) -> some View {
-        Text(t).font(.x(14)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
+        Text(t).font(.x(.value, .regular)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -308,12 +323,12 @@ struct JupiterCloseSheet: View {
         } else {
             VStack(spacing: 0) {
                 SheetTitle(text: "Close " + position.symbol + "-PERP")
-                Text(Format.usd(Double(sizeUsd) / 1e6)).font(.x(40, .heavy)).tracking(-1).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(height: 52)
+                Text(Format.usd(Double(sizeUsd) / 1e6)).font(.x(.display)).tracking(-0.6).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
                 Slider(value: $fraction, in: 0.01...1).tint(X.ink).padding(.top, 16)
                 HStack(spacing: 6) {
                     ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { f in
                         Button { fraction = f } label: {
-                            Text(f == 1 ? "Max" : "\(Int(f * 100))%").font(.x(14, .bold)).foregroundStyle(fraction == f ? X.paper : X.ink).frame(maxWidth: .infinity).frame(height: 36)
+                            Text(f == 1 ? "Max" : "\(Int(f * 100))%").font(.x(.value, .semibold)).foregroundStyle(fraction == f ? X.paper : X.ink).frame(maxWidth: .infinity).frame(height: 36)
                                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fraction == f ? X.ink : X.card))
                         }
                         .pressable(0.96)
@@ -343,13 +358,13 @@ struct JupiterProtectSheet: View {
         } else {
             VStack(spacing: 8) {
                 SheetTitle(text: "Take profit and stop loss")
-                PSeg(items: [(true, "Take profit"), (false, "Stop loss")], selection: $takeProfit, height: 34, font: .x(14, .semibold))
-                Text(text.isEmpty ? "$0" : Format.typedAmount(text, prefix: "$")).font(.x(40, .heavy)).tracking(-1).monospacedDigit().foregroundStyle(text.isEmpty ? X.dim : X.ink)
-                    .lineLimit(1).minimumScaleFactor(0.5).frame(height: 52)
+                PSeg(items: [(true, "Take profit"), (false, "Stop loss")], selection: $takeProfit, font: .x(.value))
+                Text(text.isEmpty ? "$0" : Format.typedAmount(text, prefix: "$")).font(.x(.display)).tracking(-0.6).monospacedDigit().foregroundStyle(text.isEmpty ? X.dim : X.ink)
+                    .lineLimit(1).minimumScaleFactor(0.5).frame(height: 34)
                 ForEach(model.perps.jupiter.triggers(held), id: \.0) { k, r in
                     JupiterRequestRow(request: r, symbol: position.symbol) { review = .cancel(request: k, r) }
                 }
-                Keypad(allowDot: true, keyHeight: 46) { k in text = AmountInput.press(k, to: text, maxDecimals: Format.priceDigits(position.entry)) }
+                Keypad(allowDot: true) { k in text = AmountInput.press(k, to: text, maxDecimals: Format.priceDigits(position.entry)) }
                 InkKey(title: "Review", enabled: AmountInput.value(text) > 0 && JupiterMarket.of(custody: held.custody) != nil) {
                     guard let m = JupiterMarket.of(custody: held.custody) else { return }
                     review = .trigger(market: m, side: held.side, kind: takeProfit ? .takeProfit : .stopLoss, price: UInt64((AmountInput.value(text) * 1e6).rounded()))
@@ -371,13 +386,13 @@ struct JupiterRequestRow: View {
         HStack(spacing: 12) {
             CoinIcon(symbol: symbol, size: 28)
             VStack(alignment: .leading, spacing: 3) {
-                Text(request.type == .trigger ? (tp ? "Take profit " : "Stop loss ") + symbol + "-PERP" : "Pending " + symbol + "-PERP").font(.x(15, .bold)).lineLimit(1)
+                Text(request.type == .trigger ? (tp ? "Take profit " : "Stop loss ") + symbol + "-PERP" : "Pending " + symbol + "-PERP").font(.x(.body)).lineLimit(1)
                 Text(request.triggerPrice.map { "At " + Format.price(Double($0) / 1e6) } ?? Format.usd(Double(request.sizeUsdDelta) / 1e6))
-                    .font(.x(13, .medium)).foregroundStyle(X.muted).lineLimit(1)
+                    .font(.x(.value)).foregroundStyle(X.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: cancel) {
-                Text("Cancel").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
+                Text("Cancel").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
             }
             .buttonStyle(DepthPress(radius: 16))
             .fixedSize()
@@ -410,9 +425,9 @@ struct JupiterMarketPanel: View {
 
     func row(_ l: String, _ v: String) -> some View {
         HStack(spacing: 4) {
-            Text(l).font(.x(narrow ? 11 : 12)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(l).font(.x(.caption, .regular)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 2)
-            Rolling(text: v, font: .x(narrow ? 12 : 13, .semibold)).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
+            Rolling(text: v, font: .x(narrow ? .caption : .value)).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
         }
         .frame(height: 30)
     }

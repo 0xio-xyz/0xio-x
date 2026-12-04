@@ -46,7 +46,7 @@ struct HomeView: View {
             Button { model.tab = .profile } label: {
                 HStack(spacing: 10) {
                     AvatarMark(size: 34)
-                    Text(model.user?.displayName ?? "").font(.x(17, .bold)).foregroundStyle(X.ink).lineLimit(1)
+                    Text(model.user?.displayName ?? "").font(.x(.title)).foregroundStyle(X.ink).lineLimit(1)
                 }
                 .frame(height: 44)
             }
@@ -56,7 +56,7 @@ struct HomeView: View {
             ZStack {
                 if model.homeEditing {
                     Button { withAnimation(DragFeel.spring) { model.homeEditing = false; model.homeSettings = nil } } label: {
-                        Text("Done").font(.x(15, .bold)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
+                        Text("Done").font(.x(.body)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
                     }
                     .buttonStyle(DepthPress(radius: 16, ink: true))
                     .transition(.opacity)
@@ -67,7 +67,7 @@ struct HomeView: View {
             Button { model.sheet = .cash } label: {
                 HStack(spacing: 6) {
                     XIcon(name: .addcash, size: 20, color: X.paper)
-                    Text("Add cash").font(.x(15, .bold))
+                    Text("Add cash").font(.x(.body))
                 }
                 .foregroundStyle(X.paper)
                 .padding(.leading, 12).padding(.trailing, 16)
@@ -94,11 +94,11 @@ struct PositionCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     CoinIcon(symbol: position.symbol, size: 32)
-                    Text(position.symbol).font(.x(17, .heavy))
+                    Text(position.symbol).font(.x(.title))
                     Text((position.side == .long ? "Long " : "Short ") + Format.leverageShort((position.leverage * 10).rounded() / 10))
-                        .font(.x(14, .bold)).foregroundStyle(position.side == .long ? X.up : X.down)
+                        .font(.x(.value, .semibold)).foregroundStyle(position.side == .long ? X.up : X.down)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Rolling(text: Format.signedUSD(pnl), font: .x(17, .heavy), color: pnl >= 0 ? X.up : X.down)
+                    Rolling(text: Format.signedUSD(pnl), font: .x(.title), color: pnl >= 0 ? X.up : X.down)
                 }
                 .frame(height: 32)
                 HStack(spacing: 8) {
@@ -131,8 +131,8 @@ struct PositionCard: View {
 
     func stat(_ l: String, _ v: String, accent: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(l).font(.x(12, .semibold)).foregroundStyle(X.muted)
-            Rolling(text: v, font: .x(15, .bold), color: accent ? X.accent : X.ink)
+            Text(l).font(.x(.caption)).foregroundStyle(X.muted)
+            Rolling(text: v, font: .x(.body), color: accent ? X.accent : X.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -8,17 +8,17 @@ struct InvitesBlock: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Text("Invited by").font(.x(16, .semibold)).foregroundStyle(X.muted).fixedSize()
+                Text("Invited by").font(.x(.body, .medium)).foregroundStyle(X.muted).fixedSize()
                 Spacer(minLength: 0)
                 if let p = me?.invitedBy {
-                    Text(p.label).font(.x(16, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                    Text(p.label).font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize()
                 }
             }
-            .padding(.horizontal, 16).frame(height: 52)
+            .padding(.horizontal, 16).frame(height: 44)
             .raised(18)
             ForEach(0..<max(3, me?.codes.count ?? 0), id: \.self) { i in
                 if let c = me?.codes[safe: i] { InviteCodeRow(code: c) } else {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(X.card).frame(height: 56).opacity(0.6)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(X.card).frame(height: 44).opacity(0.6)
                 }
             }
         }
@@ -37,17 +37,17 @@ struct InviteCodeRow: View {
             case .used:
                 Text(InviteCode.format(code.code)).font(Self.mono).foregroundStyle(Color(hex: 0x9B998F)).lineLimit(1).fixedSize()
                 Spacer(minLength: 8)
-                Text(code.usedBy?.label ?? "").font(.x(16, .bold)).monospacedDigit().foregroundStyle(X.paper).lineLimit(1).fixedSize()
+                Text(code.usedBy?.label ?? "").font(.x(.body)).monospacedDigit().foregroundStyle(X.paper).lineLimit(1).fixedSize()
             case .revoked, .expired:
                 Text(InviteCode.format(code.code)).font(Self.mono).foregroundStyle(X.dim).lineLimit(1).fixedSize()
                 Spacer(minLength: 8)
-                Text(code.state == .revoked ? "Revoked" : "Expired").font(.x(16, .bold)).foregroundStyle(X.muted).padding(.trailing, 6).fixedSize()
+                Text(code.state == .revoked ? "Revoked" : "Expired").font(.x(.body)).foregroundStyle(X.muted).padding(.trailing, 6).fixedSize()
             case .available:
                 Button(action: copy) {
                     HStack(spacing: 8) {
                         ZStack(alignment: .leading) {
                             Text(InviteCode.format(code.code)).font(Self.mono).opacity(copied ? 0 : 1)
-                            Text("Copied").font(.x(17, .bold)).opacity(copied ? 1 : 0)
+                            Text("Copied").font(.x(.title)).opacity(copied ? 1 : 0)
                         }
                         .foregroundStyle(X.ink).lineLimit(1).fixedSize()
                         .animation(.easeOut(duration: 0.16), value: copied)
@@ -62,12 +62,12 @@ struct InviteCodeRow: View {
                 .accessibilityLabel(copied ? "Copied" : "Copy " + InviteCode.format(code.code))
                 Spacer(minLength: 8)
                 ShareLink(item: InviteCode.shareText(code.code, host: AppConfig.waitlist?.host ?? "x.0xio.xyz")) {
-                    Text("Share").font(.x(15, .bold)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32).fixedSize()
+                    Text("Share").font(.x(.body)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32).fixedSize()
                 }
                 .buttonStyle(DepthPress(radius: 16, ink: true))
             }
         }
-        .padding(.leading, 16).padding(.trailing, 10).frame(minHeight: 56)
+        .padding(.leading, 16).padding(.trailing, 10).frame(minHeight: 44)
         .background { if code.state == .used { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(X.ink) } else { RaisedShape(radius: 18) } }
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
     }

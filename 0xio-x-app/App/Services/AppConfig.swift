@@ -49,6 +49,7 @@ enum AppConfig {
     }
 
     static var predict: PredictEndpoint? { PredictEndpoint(value("XRpcURL")) }
+    static var swap: SwapEndpoint? { SwapEndpoint(value("XSwapURL")) }
 
     static func predictSource() -> (any PredictChainSource)? {
         #if DEBUG

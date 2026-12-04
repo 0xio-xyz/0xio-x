@@ -5,8 +5,8 @@ struct PSeg<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     var width: CGFloat? = nil
-    var height: CGFloat = 30
-    var font: Font = .x(13, .semibold)
+    var height: CGFloat = 22
+    var font: Font = .x(.value)
     var onColor: (T) -> AnyShapeStyle = { _ in AnyShapeStyle(X.inkGradient) }
 
     var body: some View {
@@ -98,10 +98,27 @@ struct PerpView: View {
     }
 
     var body: some View {
+        Group {
+            if mode == "spot" {
+                VStack(spacing: 0) {
+                    header.padding(.horizontal, 16)
+                    SpotPage(symbol: symbol)
+                }
+                .transition(.opacity)
+            } else {
+                perpBody.transition(.opacity)
+            }
+        }
+        .animation(X.fade, value: mode)
+        .background(X.paper)
+    }
+
+    var perpBody: some View {
         GeometryReader { geo in
             let w = geo.size.width - 32
             let narrow = w < 360
             let rightW = Geo.length(w - 200 - 8)
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -124,15 +141,21 @@ struct PerpView: View {
                         .frame(width: rightW)
                     }
                     .padding(.top, 16)
-                    PSeg(items: [("pos", "Positions"), ("ord", "Orders"), ("his", "History")], selection: $panel, height: 34, font: .x(14, .semibold))
-                        .padding(.top, 26)
-                    panelView.padding(.top, 8)
+                    panelView.padding(.top, 26).id("panel")
                     Color.clear.frame(height: 24)
                 }
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
             .safeAreaPadding(.bottom, 8)
+            #if DEBUG
+            .task {
+                guard DebugScene.arg("-XScrollTo") == "panel" else { return }
+                try? await Task.sleep(for: .seconds(6))
+                withAnimation { proxy.scrollTo("panel", anchor: .top) }
+            }
+            #endif
+            }
         }
         .background(X.paper)
         #if DEBUG
@@ -175,6 +198,7 @@ struct PerpView: View {
             if let i = args.firstIndex(of: "-XSize"), i + 1 < args.count { sizeText = args[i + 1] }
             if let i = args.firstIndex(of: "-XLimit"), i + 1 < args.count { type = .limit; limitText = args[i + 1] }
             if let i = args.firstIndex(of: "-XPanel"), i + 1 < args.count { panel = args[i + 1] }
+            if DebugScene.arg("-XScene") == "spot" { mode = "spot" }
             if args.contains("-XMarketPick") { Task { try? await Task.sleep(for: .seconds(12)); marketPick = true } }
             if args.contains("-XPerpReview") {
                 Task {
@@ -206,12 +230,6 @@ struct PerpView: View {
         .task(id: quoteKey) { await requote(quoteKey) }
         .onChange(of: live) { _, on in
             if on { leverage = min(leverage, maxLeverage) }
-        }
-        .onChange(of: mode) { _, m in
-            if m == "spot" {
-                model.sheet = .spot(symbol, .buy)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { mode = "perp" }
-            }
         }
     }
 
@@ -245,7 +263,7 @@ struct PerpView: View {
             Button { marketPick = true } label: {
                 HStack(spacing: 8) {
                     CoinIcon(symbol: symbol, size: 24)
-                    Text(symbol + "-PERP").font(.x(16, .semibold)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(mode == "spot" ? symbol : symbol + "-PERP").font(.x(.body, .medium)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
                     if !live { TestTag(small: true) }
                     XIcon(name: .expand, size: 12, color: X.muted)
                 }
@@ -266,8 +284,8 @@ struct PerpView: View {
     func marketRow(narrow: Bool) -> some View {
         let ch = model.feed?.change(symbol) ?? 0
         return HStack(spacing: 12) {
-            Rolling(text: Format.price(mark), font: .x(narrow ? 24 : 28, .semibold), tick: mark).tracking(-1).fixedSize().layoutPriority(2)
-            Rolling(text: Format.percent(ch), font: .x(14, .medium), color: ch >= 0 ? X.up : X.down).minimumScaleFactor(0.7)
+            Rolling(text: Format.price(mark), font: .x(.display, .semibold), tick: mark).tracking(-0.6).fixedSize().layoutPriority(2)
+            Rolling(text: Format.percent(ch), font: .x(.value), color: ch >= 0 ? X.up : X.down).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             PSeg(items: Timeframe.allCases.map { ($0, $0.rawValue) }, selection: $timeframe, width: narrow ? 32 : 38).fixedSize()
         }
@@ -295,8 +313,8 @@ struct PerpView: View {
 
     func stat(_ l: String, _ v: String) -> some View {
         HStack(spacing: 4) {
-            Text(l).font(.x(12, .medium)).foregroundStyle(X.muted)
-            Rolling(text: v, font: .x(12, .semibold))
+            Text(l).font(.x(.caption)).foregroundStyle(X.muted)
+            Rolling(text: v, font: .x(.caption))
         }
         .lineLimit(1).fixedSize()
     }
@@ -328,9 +346,9 @@ struct PerpView: View {
             : notional > 0 ? q?.perpLiquidation(symbol: symbol, side: side, notional: notional, leverage: leverage, price: entryPrice) : nil
         let quote = jupiter != nil ? "USDC" : "USDT"
         return VStack(spacing: 6) {
-            PSeg(items: [(Side.long, "Long"), (Side.short, "Short")], selection: $side, height: 30, font: .x(15, .semibold), onColor: { AnyShapeStyle($0 == .long ? X.upDot : X.downDot) })
+            PSeg(items: [(Side.long, "Long"), (Side.short, "Short")], selection: $side, font: .x(.body, .medium), onColor: { AnyShapeStyle($0 == .long ? X.upDot : X.downDot) })
             HStack {
-                PSeg(items: jupiter != nil ? [(OrderType.market, "Market")] : [(OrderType.market, "Market"), (OrderType.limit, "Limit")], selection: $type, width: 62, height: 26)
+                PSeg(items: jupiter != nil ? [(OrderType.market, "Market")] : [(OrderType.market, "Market"), (OrderType.limit, "Limit")], selection: $type, width: 62)
                 Spacer()
                 Button {
                     if jupiter != nil {
@@ -343,17 +361,17 @@ struct PerpView: View {
                         sizeText = AmountInput.floor(cash * leverage / (1 + rate * leverage), decimals: 2)
                     }
                 } label: {
-                    Text("Max").font(.x(13, .heavy)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
+                    Text("Max").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
                 }
                 .buttonStyle(DepthPress(radius: 16))
             }
             if orderType == .limit {
                 Button { keypad = .limit } label: {
                     HStack {
-                        Text("Price").font(.x(14, .medium)).foregroundStyle(X.muted)
+                        Text("Price").font(.x(.value)).foregroundStyle(X.muted)
                         Spacer()
                         Text(limitText.isEmpty ? "Set price" : "$" + limitText)
-                            .font(.x(15, .medium)).foregroundStyle(limitText.isEmpty ? X.muted : X.ink)
+                            .font(.x(.body, .medium)).foregroundStyle(limitText.isEmpty ? X.muted : X.ink)
                             .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
                     }
                     .padding(.horizontal, 14)
@@ -374,19 +392,19 @@ struct PerpView: View {
             Button { keypad = .size } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("Size").font(.x(14, .medium)).foregroundStyle(X.muted)
+                        Text("Size").font(.x(.value)).foregroundStyle(X.muted)
                         Spacer()
                         Text((notional > 0 && entryPrice > 0 ? Format.quantity(notional / entryPrice, digits: asset?.quantityDigits ?? 4) : "0") + " " + symbol)
-                            .font(.x(12, .medium)).foregroundStyle(X.muted).lineLimit(1).monospacedDigit().frame(maxWidth: 110, alignment: .trailing)
+                            .font(.x(.caption)).foregroundStyle(X.muted).lineLimit(1).monospacedDigit().frame(maxWidth: 110, alignment: .trailing)
                     }
                     HStack {
                         Text(sizeText.isEmpty ? "0" : "$" + sizeText)
-                            .font(.x(22, .medium)).foregroundStyle(sizeText.isEmpty ? X.dim : X.ink).monospacedDigit()
+                            .font(.x(.title, .medium)).foregroundStyle(sizeText.isEmpty ? X.dim : X.ink).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Spacer()
                         HStack(spacing: 6) {
                             CoinIcon(symbol: live ? quote : "USDC", size: 22)
-                            Text("USD").font(.x(14, .bold))
+                            Text("USD").font(.x(.value, .semibold))
                         }
                         .padding(.horizontal, 8).frame(height: 32)
                         .background(RaisedShape(radius: 16, small: true))
@@ -414,7 +432,7 @@ struct PerpView: View {
             .animation(X.fade, value: stale)
             Button { if short { model.openTransferIn() } else { model.sheet = .confirm(action) } } label: {
                 Text(short ? "Transfer in " + quote : ready ? (side == .long ? "Review long" : "Review short") : check == .empty ? "Enter a size" : liveProblem ?? CheckText.of(check))
-                    .font(.x(16, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                    .font(.x(.body)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(ready || short ? X.paper : X.muted)
                     .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: 48)
                     .background { if !ready && !short { WellShape(radius: 24) } }
@@ -428,7 +446,7 @@ struct PerpView: View {
 
     func flag(_ title: String, on: Binding<Bool>) -> some View {
         Button { on.wrappedValue.toggle() } label: {
-            Text(title).font(.x(12, .bold)).foregroundStyle(on.wrappedValue ? X.paper : X.ink).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(.x(.caption, .semibold)).foregroundStyle(on.wrappedValue ? X.paper : X.ink).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 28)
                 .background(Capsule().fill(on.wrappedValue ? AnyShapeStyle(X.inkGradient) : AnyShapeStyle(X.card)))
         }
@@ -438,65 +456,20 @@ struct PerpView: View {
 
     func row(_ l: String, _ v: String, accent: Bool = false) -> some View {
         HStack {
-            Text(l).font(.x(13, .medium)).foregroundStyle(X.muted)
+            Text(l).font(.x(.value)).foregroundStyle(X.muted)
             Spacer()
-            Rolling(text: v, font: .x(13, .semibold), color: accent ? X.accent : X.ink)
+            Rolling(text: v, font: .x(.value), color: accent ? X.accent : X.ink)
         }
         .frame(height: 22)
     }
 
     @ViewBuilder var panelView: some View {
-        if live { livePanel } else { mockPanel }
-    }
-
-    @ViewBuilder var livePanel: some View {
-        let store = model.perps
-        VStack(alignment: .leading, spacing: 8) {
-            switch panel {
-            case "pos":
-                if store.venue == .velocity { VelocityAccountTile() }
-                if store.entries.isEmpty { emptyCard("No positions") }
-                ForEach(store.entries, id: \.0.id) { PerpPositionCard(position: $0.0, quote: $0.1) }
-            case "ord":
-                if store.orders.isEmpty && store.jupiter.requests.isEmpty { emptyCard("No open orders") }
-                ForEach(store.orders) { o in
-                    PerpOrderRow(order: o, name: store.book?.perp[o.market]?.name ?? "") { liveSheet = PerpIntentSheet(intent: .cancel(order: o.id)) }
-                }
-                ForEach(store.jupiter.requests, id: \.0) { k, r in
-                    JupiterRequestRow(request: r, symbol: JupiterMarket.of(custody: r.custody)?.rawValue ?? "") { jupiterSheet = JupiterIntentSheet(intent: .cancel(request: k, r)) }
-                }
-                if let m = velocity, !store.orders(symbol).isEmpty {
-                    Button { liveSheet = PerpIntentSheet(intent: .cancelAll(market: m.index)) } label: {
-                        Text("Cancel all " + m.name).font(.x(14, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(X.card))
-                    }
-                    .pressable(0.97)
-                }
-            default:
-                if store.history.isEmpty { emptyCard("Nothing here yet") }
-                if store.funding != 0 {
-                    HStack { Text("Funding paid and received").font(.x(14)).foregroundStyle(X.muted); Spacer(); Text(Format.signedUSD(store.funding)).font(.x(14, .medium)).foregroundStyle(store.funding >= 0 ? X.up : X.down) }
-                        .frame(height: 30).padding(.horizontal, 6)
-                }
-                ForEach(store.history) { f in
-                    HStack(spacing: 12) {
-                        CoinIcon(symbol: f.symbol, size: 28)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text((f.close ? "Close " : "Open ") + f.side.rawValue + " " + f.symbol + "-PERP").font(.x(15, .bold)).lineLimit(1)
-                            Text(Format.hoursAgo(model.now.timeIntervalSince(f.at) / 3600)).font(.x(13, .medium)).foregroundStyle(X.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(Format.quantity(f.size, digits: 4) + " " + f.symbol).font(.x(15, .medium))
-                            HStack(spacing: 4) { if let p = f.pnl { Text(Format.signedUSD(p)).foregroundStyle(p >= 0 ? X.up : X.down) }; Text(Format.price(f.price)).foregroundStyle(X.muted) }.font(.x(13, .medium))
-                        }
-                        .fixedSize()
-                    }
-                    .padding(14)
-                    .raised(18)
-                }
-            }
+        if live {
+            PerpPanelPT1(panel: $panel)
+        } else {
+            PSeg(items: [("pos", "Positions"), ("ord", "Orders"), ("his", "History")], selection: $panel, font: .x(.value))
+            mockPanel.padding(.top, 8)
         }
-        .animation(X.fade, value: panel)
     }
 
     @ViewBuilder var mockPanel: some View {
@@ -513,12 +486,12 @@ struct PerpView: View {
                     HStack(spacing: 12) {
                         CoinIcon(symbol: o.symbol, size: 28)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text((o.side == .long ? "Long " : "Short ") + o.symbol + "-PERP").font(.x(15, .bold)).lineLimit(1)
-                            Text(Format.quantity(o.size, digits: 6) + " " + o.symbol + " at " + Format.price(o.price)).font(.x(13, .medium)).foregroundStyle(X.muted).lineLimit(1)
+                            Text((o.side == .long ? "Long " : "Short ") + o.symbol + "-PERP").font(.x(.body)).lineLimit(1)
+                            Text(Format.quantity(o.size, digits: 6) + " " + o.symbol + " at " + Format.price(o.price)).font(.x(.value)).foregroundStyle(X.muted).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Button { model.sheet = .confirm(.cancelOrder(id: o.id)) } label: {
-                            Text("Cancel").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
+                            Text("Cancel").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 32)
                         }
                         .buttonStyle(DepthPress(radius: 16))
                     }
@@ -531,17 +504,17 @@ struct PerpView: View {
                     HStack(spacing: 12) {
                         CoinIcon(symbol: f.symbol, size: 28)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text((f.kind == .open ? "Open " : "Close ") + f.side.rawValue + " " + f.symbol + "-PERP").font(.x(15, .bold)).lineLimit(1)
-                            Text(Format.hoursAgo(f.hoursAgo)).font(.x(13, .medium)).foregroundStyle(X.muted)
+                            Text((f.kind == .open ? "Open " : "Close ") + f.side.rawValue + " " + f.symbol + "-PERP").font(.x(.body)).lineLimit(1)
+                            Text(Format.hoursAgo(f.hoursAgo)).font(.x(.value)).foregroundStyle(X.muted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text(Format.quantity(f.size, digits: 6) + " " + f.symbol).font(.x(15, .medium))
+                            Text(Format.quantity(f.size, digits: 6) + " " + f.symbol).font(.x(.body, .medium))
                             HStack(spacing: 4) {
                                 if let pnl = f.pnl { Text(Format.signedUSD(pnl)).foregroundStyle(pnl >= 0 ? X.up : X.down) }
                                 Text(Format.price(f.price)).foregroundStyle(X.muted)
                             }
-                            .font(.x(13, .medium))
+                            .font(.x(.value))
                         }
                         .fixedSize()
                     }
@@ -554,7 +527,7 @@ struct PerpView: View {
     }
 
     func emptyCard(_ t: String) -> some View {
-        Text(t).font(.x(15, .medium)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 64)
+        Text(t).font(.x(.body, .medium)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).frame(height: 44)
             .raised(18)
     }
 }
@@ -615,7 +588,7 @@ struct PerpChartP1: View, Equatable {
     }
 
     @ViewBuilder func label(_ l: (kind: ChartLabel.Kind, text: String, y: CGFloat)) -> some View {
-        let f: Font = .x(width < 360 ? 10 : 11, l.kind == .last ? .semibold : l.kind == .axis ? .regular : .medium)
+        let f: Font = .x(.caption, l.kind == .last ? .semibold : l.kind == .axis ? .regular : .medium)
         switch l.kind {
         case .last:
             Text(l.text).font(f).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 5).frame(height: 18).background(X.accent, in: RoundedRectangle(cornerRadius: 3)).lineLimit(1).fixedSize()
@@ -707,9 +680,9 @@ struct PerpBookP1: View {
         VStack(spacing: 0) {
             ForEach(Array(b.asks.enumerated()), id: \.offset) { _, l in row(l, ask: true, max: b.maxSize, digits: d) }
             HStack(spacing: 6) {
-                Rolling(text: Format.group(mark, digits: d), font: .x(13, .semibold), tick: mark).minimumScaleFactor(0.7)
+                Rolling(text: Format.group(mark, digits: d), font: .x(.value), tick: mark).minimumScaleFactor(0.7)
                 Spacer(minLength: 2)
-                Text(Format.group(b.spread, digits: d)).font(.x(11)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1)
+                Text(Format.group(b.spread, digits: d)).font(.x(.caption, .regular)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1)
             }
             .padding(.horizontal, 4)
             .frame(height: 26)
@@ -721,10 +694,10 @@ struct PerpBookP1: View {
     func row(_ l: BookLevel, ask: Bool, max: Double, digits: Int) -> some View {
         Button { pick(l.price) } label: {
             HStack(spacing: narrow ? 4 : 6) {
-                Text(Format.group(l.price, digits: digits)).font(.x(narrow ? 11 : 12, .medium)).foregroundStyle(X.ink).monospacedDigit()
+                Text(Format.group(l.price, digits: digits)).font(.x(.caption)).foregroundStyle(X.ink).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7).frame(width: narrow ? 46 : 60, alignment: .leading)
                 QuadRow(lit: BookDots.lit(size: l.size, max: max, slots: 16), quads: 4, color: ask ? X.downDot : X.upDot)
-                Text(Format.compact(l.size)).font(.x(narrow ? 11 : 12)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                Text(Format.compact(l.size)).font(.x(.caption, .regular)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 4)
             .frame(height: 18)
@@ -745,9 +718,9 @@ struct FundingP1: View {
         let mx = hist.map(abs).max() ?? 1
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Funding 1h").font(.x(narrow ? 12 : 13)).foregroundStyle(X.muted).lineLimit(1)
+                Text("Funding 1h").font(.x(narrow ? .caption : .value, .regular)).foregroundStyle(X.muted).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(Format.funding(hist.last ?? 0)).font(.x(narrow ? 13 : 15, .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                Text(Format.funding(hist.last ?? 0)).font(.x(narrow ? .value : .body, .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(height: 22)
             Canvas { ctx, _ in
@@ -768,7 +741,7 @@ struct FundingP1: View {
                 Spacer()
                 Text("Next \(model.catalog?.perps[symbol]?.nextFundingMinutes ?? 0)m")
             }
-            .font(.x(12)).foregroundStyle(X.muted).frame(height: 16)
+            .font(.x(.caption, .regular)).foregroundStyle(X.muted).frame(height: 16)
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
@@ -816,14 +789,14 @@ struct PerpAccountTile: View {
         VStack(spacing: 4) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Free margin").font(.x(13)).foregroundStyle(X.muted)
-                    Rolling(text: Format.usd(p.cash) + " USDC", font: .x(20, .medium)).minimumScaleFactor(0.8)
+                    Text("Free margin").font(.x(.value, .regular)).foregroundStyle(X.muted)
+                    Rolling(text: Format.usd(p.cash) + " USDC", font: .x(.title, .medium)).minimumScaleFactor(0.8)
                 }
                 Spacer()
                 Button { model.sheet = .cash } label: {
-                    Text("Add cash").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    Text("Add cash").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                 }
-                .buttonStyle(DepthPress(radius: 18))
+                .buttonStyle(DepthPress(radius: 14))
                 .fixedSize()
             }
             .padding(.horizontal, 16)
@@ -833,9 +806,9 @@ struct PerpAccountTile: View {
                 kv("Margin ratio", worst.map { Format.apy($0.0, digits: 0) } ?? "None")
                 kv("To liquidation", worst.map { String(format: "%.1f%%", $0.1 * 100) } ?? "None")
                 HStack(spacing: 8) {
-                    Text("Margin used").font(.x(14)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Margin used").font(.x(.value, .regular)).foregroundStyle(X.muted).frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 2) { ForEach(0..<18, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Double(i) < f * 18 ? X.ink : X.off).frame(width: 6, height: 6) } }
-                    Text(Format.apy(f, digits: 0)).font(.x(14, .medium)).monospacedDigit()
+                    Text(Format.apy(f, digits: 0)).font(.x(.value)).monospacedDigit()
                 }
                 .frame(height: 30)
             }
@@ -844,7 +817,7 @@ struct PerpAccountTile: View {
     }
 
     func kv(_ l: String, _ v: String) -> some View {
-        HStack { Text(l).font(.x(14)).foregroundStyle(X.muted); Spacer(); Rolling(text: v, font: .x(14, .medium)) }.frame(height: 30)
+        HStack { Text(l).font(.x(.value, .regular)).foregroundStyle(X.muted); Spacer(); Rolling(text: v, font: .x(.value)) }.frame(height: 30)
     }
 }
 
@@ -866,17 +839,17 @@ struct PerpPositionCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: position.symbol, size: 28)
-                Text(position.symbol + "-PERP").font(.x(16, .bold)).lineLimit(1)
+                Text(position.symbol + "-PERP").font(.x(.body)).lineLimit(1)
                 if model.practice && quote == nil { PracticeMark(size: 16) }
                 Spacer(minLength: 4)
                 Text((position.side == .long ? "Long " : "Short ") + Format.leverageShort((position.leverage * 10).rounded() / 10))
-                    .font(.x(12, .medium)).padding(.horizontal, 8).frame(height: 22).background(X.paper, in: Capsule())
+                    .font(.x(.caption)).padding(.horizontal, 8).frame(height: 22).background(X.paper, in: Capsule())
             }
             .frame(height: 32)
             HStack(alignment: .firstTextBaseline) {
-                Rolling(text: Format.signedUSD(pnl), font: .x(28, .medium), color: pnl >= 0 ? X.up : X.down).tracking(-0.8)
+                Rolling(text: Format.signedUSD(pnl), font: .x(.title), color: pnl >= 0 ? X.up : X.down).tracking(-0.3)
                 Spacer()
-                Rolling(text: Format.percent(position.margin > 0 ? pnl / position.margin : 0), font: .x(14), color: X.muted)
+                Rolling(text: Format.percent(position.margin > 0 ? pnl / position.margin : 0), font: .x(.value, .regular), color: X.muted)
             }
             .frame(height: 40)
             .padding(.top, 4)
@@ -890,7 +863,7 @@ struct PerpPositionCard: View {
                     HStack(spacing: 12) {
                         ForEach(triggers, id: \.0) { _, r in
                             let tp = r.triggerAbove == (jp.side == .long)
-                            Text((tp ? "TP " : "SL ") + Format.price(Double(r.triggerPrice ?? 0) / 1e6)).font(.x(13, .semibold)).foregroundStyle(tp ? X.up : X.down).lineLimit(1)
+                            Text((tp ? "TP " : "SL ") + Format.price(Double(r.triggerPrice ?? 0) / 1e6)).font(.x(.value)).foregroundStyle(tp ? X.up : X.down).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -901,7 +874,7 @@ struct PerpPositionCard: View {
                 if !triggers.isEmpty {
                     HStack(spacing: 12) {
                         ForEach(triggers) { o in
-                            Text((o.takesProfit ? "TP " : "SL ") + Format.price(Double(o.triggerPrice) / 1e6)).font(.x(13, .semibold)).foregroundStyle(o.takesProfit ? X.up : X.down).lineLimit(1)
+                            Text((o.takesProfit ? "TP " : "SL ") + Format.price(Double(o.triggerPrice) / 1e6)).font(.x(.value)).foregroundStyle(o.takesProfit ? X.up : X.down).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -916,25 +889,25 @@ struct PerpPositionCard: View {
                 Spacer(minLength: 0)
                 if quote != nil, jupiter == nil {
                     Button { model.sheet = .margin(position.id) } label: {
-                        Text("Add").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                        Text("Add").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                     }
-                    .buttonStyle(DepthPress(radius: 18))
+                    .buttonStyle(DepthPress(radius: 14))
                     .fixedSize()
                 }
                 if quote != nil {
                     Button { tool = .protect } label: {
-                        Text("TP/SL").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                        Text("TP/SL").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                     }
-                    .buttonStyle(DepthPress(radius: 18))
+                    .buttonStyle(DepthPress(radius: 14))
                     .fixedSize()
                 }
                 Button { if quote != nil { tool = .close } else { model.sheet = .confirm(.closePosition(id: position.id)) } } label: {
-                    Text("Close").font(.x(14, .bold)).foregroundStyle(X.ink).padding(.horizontal, 14).frame(height: 36)
+                    Text("Close").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 28)
                 }
-                .buttonStyle(DepthPress(radius: 18))
+                .buttonStyle(DepthPress(radius: 14))
                 .fixedSize()
             }
-            .frame(height: 36)
+            .frame(height: 28)
             .padding(.top, 10)
         }
         .padding(16)
@@ -960,8 +933,8 @@ struct PerpPositionCard: View {
 
     func kv(_ l: String, _ v: String, accent: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(l).font(.x(12)).foregroundStyle(X.muted)
-            Rolling(text: v, font: .x(14, .medium), color: accent ? X.accent : X.ink).minimumScaleFactor(0.7)
+            Text(l).font(.x(.caption, .regular)).foregroundStyle(X.muted)
+            Rolling(text: v, font: .x(.value), color: accent ? X.accent : X.ink).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -986,7 +959,7 @@ struct PerpMarketPick: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Markets").font(.x(22, .heavy)).lineLimit(1).frame(height: 26).padding(.top, 30)
+            Text("Markets").font(.x(.title)).lineLimit(1).frame(height: 26).padding(.top, 30)
             let rows = (model.catalog?.assets ?? []).map { a in
                 let px = live(a.symbol).flatMap { $0 > 0 ? $0 : nil }
                 return (asset: a, price: px ?? model.prices[a.symbol], open: AppConfig.mockData || px != nil)
@@ -1010,8 +983,8 @@ struct PerpMarketPick: View {
     func row(_ a: Asset, price: Double, open: Bool) -> some View {
         let on = a.symbol == selected
         return Button { pick(a); dismiss() } label: {
-            let name = Text(a.symbol + "-PERP").font(.x(16, .bold)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1).truncationMode(.tail)
-            let tag = Text("Unavailable").font(.x(12, .semibold)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+            let name = Text(a.symbol + "-PERP").font(.x(.body)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1).truncationMode(.tail)
+            let tag = Text("Unavailable").font(.x(.caption)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
                 .padding(.horizontal, 8).frame(height: 22).background(on ? X.card : X.well, in: Capsule())
             HStack(spacing: 12) {
                 CoinIcon(symbol: a.symbol, size: 28)
@@ -1025,7 +998,7 @@ struct PerpMarketPick: View {
                         if !open { tag }
                     }
                 }
-                Text(price > 0 ? Format.price(price) : "").font(.x(15, .semibold)).monospacedDigit().foregroundStyle(on ? X.paper : X.ink)
+                Text(price > 0 ? Format.price(price) : "").font(.x(.body, .medium)).monospacedDigit().foregroundStyle(on ? X.paper : X.ink)
                     .lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 14)
@@ -1052,16 +1025,16 @@ struct PerpKeypadSheet: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(title).font(.x(17, .bold)).foregroundStyle(X.muted).padding(.top, 26)
+            Text(title).font(.x(.title)).foregroundStyle(X.muted).padding(.top, 26)
             Text(shown.isEmpty ? prefix + "0" : Format.typedAmount(shown, prefix: prefix))
-                .font(.x(54, .heavy)).tracking(-1.6).monospacedDigit()
+                .font(.x(.display)).tracking(-0.6).monospacedDigit()
                 .foregroundStyle(shown.isEmpty ? X.dim : X.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
                 .animation(X.easeOut, value: shown)
-                .frame(height: 72)
+                .frame(height: 40)
                 .padding(.horizontal, 20)
-            Keypad(allowDot: decimals > 0, keyHeight: 52) { press($0) }
+            Keypad(allowDot: decimals > 0) { press($0) }
                 .padding(.horizontal, 16)
             PrimaryButton(title: "Done") { flush(); dismiss() }.padding(.horizontal, 20)
         }

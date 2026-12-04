@@ -22,12 +22,12 @@ struct MoneyForm<Header: View, Slot1: View, Sub: View, Slot2: View, Info: View>:
             let compact = geo.size.height < 720
             let rowH: CGFloat = compact ? 32 : 40
             let fixed: CGFloat = (compact ? 470 : 560) + slot2Height - 44 - rowH * CGFloat(3 - infoRows)
-            let keyH = min(56, max(38, (geo.size.height - fixed) / 4 - 6))
+            let keyH = min(42, max(38, (geo.size.height - fixed) / 4 - 6))
             VStack(spacing: 0) {
                 header().frame(height: 44).padding(.top, compact ? 22 : 26)
                 slot1().frame(height: 44).padding(.top, compact ? 8 : 14)
                 Text(amount)
-                    .font(.x(54, .heavy)).tracking(-1.6).monospacedDigit()
+                    .font(.x(.display)).tracking(-0.6).monospacedDigit()
                     .foregroundStyle(amountEmpty ? X.dim : X.ink)
                     .lineLimit(1).minimumScaleFactor(0.45)
                     .contentTransition(.numericText())
@@ -51,10 +51,10 @@ struct SubLine: View {
     var max: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 10) {
-            Text(text).font(.x(14, .semibold)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            Text(text).font(.x(.value)).foregroundStyle(X.muted).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             if let max {
                 Button(action: max) {
-                    Text("Max").font(.x(13, .heavy)).foregroundStyle(X.ink).padding(.horizontal, 10).frame(height: 28)
+                    Text("Max").font(.x(.value, .semibold)).foregroundStyle(X.ink).padding(.horizontal, 10).frame(height: 28)
                 }
                 .buttonStyle(DepthPress(radius: 14))
             }
@@ -68,9 +68,9 @@ struct PillRow: View {
     let value: String
     var body: some View {
         HStack {
-            Text(label).font(.x(15, .semibold)).foregroundStyle(X.muted)
+            Text(label).font(.x(.body, .medium)).foregroundStyle(X.muted)
             Spacer()
-            Rolling(text: value, font: .x(16, .bold))
+            Rolling(text: value, font: .x(.body))
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
@@ -98,7 +98,6 @@ struct SheetHost: View {
     @ViewBuilder var form: some View {
         switch route {
         case .chooser(let s): ChooserSheet(symbol: s)
-        case .spot(let s, let side): SpotForm(symbol: s, initial: side) { review = $0 }
         case .lend(let k, let s): LendSheet(side: k, key: s)
         case .deposit(let s, _): LendSheet(side: .deposit, key: s)
         case .collateralPick(let s): CollateralPick(key: s)
@@ -129,7 +128,7 @@ struct CashSoon: View {
             SheetTitle(text: title)
             VStack(spacing: 16) {
                 MarkView(size: 72)
-                Text("Coming soon").font(.x(20, .bold))
+                Text("Coming soon").font(.x(.title))
             }
             .padding(.top, 16)
             Spacer(minLength: 0)

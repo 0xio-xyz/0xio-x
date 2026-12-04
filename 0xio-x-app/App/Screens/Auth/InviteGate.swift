@@ -45,7 +45,7 @@ struct InviteChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let icon { XIcon(name: icon, size: 16, color: ink ? X.paper : X.ink) }
-                Text(title).font(.x(15 * k, .bold)).lineLimit(1).fixedSize()
+                Text(title).font(.x(.body)).lineLimit(1).fixedSize()
             }
             .foregroundStyle(ink ? X.paper : X.ink)
             .padding(.horizontal, 14).frame(height: 32 * k)
@@ -60,12 +60,12 @@ struct BusyButton: View {
     var enabled = true
     var busy = false
     var dark = true
-    var height: CGFloat = 54
+    var height: CGFloat = 44
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             ZStack {
-                Text(title).font(.x(17 * height / 54, .heavy)).lineLimit(1).minimumScaleFactor(0.7).opacity(busy ? 0 : 1)
+                Text(title).font(.x(.body)).lineLimit(1).minimumScaleFactor(0.7).opacity(busy ? 0 : 1)
                 if busy { StatusDots(color: dark ? X.paper : X.ink, running: true) }
             }
             .frame(maxWidth: .infinity).frame(height: height)
@@ -96,16 +96,16 @@ struct InviteEntry: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Invite code").font(.x(22 * k, .heavy)).tracking(-0.4).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
+            Text("Invite code").font(.x(.title)).tracking(-0.3).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
             boxes.padding(.top, 18).padding(.horizontal, 24)
                 .background { field }
                 .contentShape(Rectangle())
                 .onTapGesture { typing = true }
             status.frame(height: 44 * k).padding(.horizontal, 24).padding(.top, 10)
             VStack(spacing: 6) {
-                BusyButton(title: "Continue", enabled: valid != nil, busy: redeeming, height: 54 * k) { go() }
+                BusyButton(title: "Continue", enabled: valid != nil, busy: redeeming) { go() }
                 Button(action: noInvite) {
-                    Text("No invite yet").font(.x(16 * k, .bold)).foregroundStyle(X.muted).padding(.horizontal, 16).frame(height: 44 * k).contentShape(Rectangle())
+                    Text("No invite yet").font(.x(.body)).foregroundStyle(X.muted).padding(.horizontal, 16).frame(height: 44 * k).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(redeeming)
@@ -151,15 +151,15 @@ struct InviteEntry: View {
         HStack(spacing: 10) {
             if checking || redeeming {
                 StatusDots(running: true)
-                Text("Checking").font(.x(16 * k, .bold)).lineLimit(1)
+                Text("Checking").font(.x(.body)).lineLimit(1)
                 Spacer(minLength: 0)
             } else if let p = valid {
-                Text("Invited by").font(.x(16 * k, .semibold)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
-                Text(p.label).font(.x(16 * k, .bold)).monospacedDigit().lineLimit(1).fixedSize()
+                Text("Invited by").font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+                Text(p.label).font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize()
                 Spacer(minLength: 0)
             } else if let r = result, let msg = InviteText.error(r) {
                 StatusDots(color: X.down)
-                Text(msg).font(.x(16 * k, .bold)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8)
+                Text(msg).font(.x(.body)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 InviteChip(title: r == .offline || r == .limited ? "Retry" : "Clear", k: k) { r == .offline || r == .limited ? set(code) : set("") }
             } else {
@@ -226,20 +226,20 @@ struct WaitlistStage: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 BackButton(action: back).padding(.leading, -10)
-                Text("No invite yet").font(.x(22 * k, .heavy)).tracking(-0.4).lineLimit(1)
+                Text("No invite yet").font(.x(.title)).tracking(-0.3).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20).padding(.bottom, 18)
-            row(.mail, "Email") { Text(email).font(.x(16 * k, .bold)).lineLimit(1).truncationMode(.middle) }
+            row(.mail, "Email") { Text(email).font(.x(.body)).lineLimit(1).truncationMode(.middle) }
             row(.link, "Waitlist") {
                 Spacer(minLength: 0)
                 InviteChip(title: host, k: k) { if let u = URL(string: "https://" + host) { UIApplication.shared.open(u) } }
             }
             Spacer(minLength: 8)
-            Text(error ?? " ").font(.x(15, .bold)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.7).frame(height: 24).opacity(error == nil ? 0 : 1)
+            Text(error ?? " ").font(.x(.body)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.7).frame(height: 24).opacity(error == nil ? 0 : 1)
             VStack(spacing: 6) {
-                BusyButton(title: "Join the waitlist", enabled: !email.isEmpty, busy: busy, height: 54 * k) { join() }
-                BusyButton(title: "I have a code", dark: false, height: 54 * k, action: haveCode)
+                BusyButton(title: "Join the waitlist", enabled: !email.isEmpty, busy: busy) { join() }
+                BusyButton(title: "I have a code", dark: false, action: haveCode)
             }
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, se ? 16 : 0)
         }
@@ -251,7 +251,7 @@ struct WaitlistStage: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 XIcon(name: icon, size: 18, color: X.muted)
-                Text(label).font(.x(16 * k, .semibold)).foregroundStyle(X.muted)
+                Text(label).font(.x(.body, .medium)).foregroundStyle(X.muted)
             }
             .fixedSize()
             Spacer(minLength: 0)
@@ -289,21 +289,21 @@ struct OnTheList: View {
         VStack(spacing: 0) {
             Spacer()
             MarkView(size: 96)
-            Text("On the list").font(.x(32 * k, .heavy)).tracking(-0.6).padding(.top, 18)
+            Text("On the list").font(.x(.display)).tracking(-0.6).padding(.top, 18)
             HStack(spacing: 10) {
-                Text("Email").font(.x(16 * k, .semibold)).foregroundStyle(X.muted).fixedSize()
-                Text(email).font(.x(16 * k, .bold)).lineLimit(1).truncationMode(.middle)
+                Text("Email").font(.x(.body, .medium)).foregroundStyle(X.muted).fixedSize()
+                Text(email).font(.x(.body)).lineLimit(1).truncationMode(.middle)
             }
             .frame(minHeight: 52 * k).padding(.top, 8).padding(.horizontal, 24)
             Spacer()
             VStack(spacing: 10) {
-                BusyButton(title: "Enter a code", dark: false, height: 54 * k, action: enterCode)
+                BusyButton(title: "Enter a code", dark: false, action: enterCode)
                 Button {
                     if let u = URL(string: "https://" + (AppConfig.waitlist?.host ?? "x.0xio.xyz")) { UIApplication.shared.open(u) }
                 } label: {
                     HStack(spacing: 8) {
                         XIcon(name: .link, size: 18, color: X.muted)
-                        Text(AppConfig.waitlist?.host ?? "x.0xio.xyz").font(.x(17 * k, .bold))
+                        Text(AppConfig.waitlist?.host ?? "x.0xio.xyz").font(.x(.title))
                     }
                     .foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 44 * k).contentShape(Rectangle())
                 }

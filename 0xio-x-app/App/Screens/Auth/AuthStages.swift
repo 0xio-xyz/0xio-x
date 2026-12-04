@@ -15,9 +15,9 @@ struct EntryStage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.x(22, .heavy)).tracking(-0.4).frame(height: 30)
+            Text(title).font(.x(.title)).tracking(-0.3).frame(height: 30)
             TextField("", text: $text, prompt: Text("Email").foregroundStyle(X.muted))
-                .font(.x(19, .semibold))
+                .font(.x(.title, .semibold))
                 .keyboardType(keyboard)
                 .textContentType(content)
                 .textInputAutocapitalization(.never)
@@ -30,7 +30,7 @@ struct EntryStage: View {
                 .padding(.top, 16)
                 .submitLabel(.continue)
                 .onSubmit { if ok { go() } }
-            Text(error ?? " ").font(.x(15, .bold)).foregroundStyle(X.down).frame(height: 24).opacity(error == nil ? 0 : 1).lineLimit(1).minimumScaleFactor(0.7)
+            Text(error ?? " ").font(.x(.body)).foregroundStyle(X.down).frame(height: 24).opacity(error == nil ? 0 : 1).lineLimit(1).minimumScaleFactor(0.7)
             PrimaryButton(title: "Continue", enabled: ok && !busy, height: 52, action: go)
         }
         .padding(.horizontal, 20)
@@ -57,10 +57,10 @@ struct CodeEntry: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     BackButton(action: back).padding(.leading, -12)
-                    Text("Enter the code").font(.x(22, .heavy)).tracking(-0.4)
+                    Text("Enter the code").font(.x(.title)).tracking(-0.3)
                 }
                 .frame(height: 30)
-                Text(contact).font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle).frame(height: 22)
+                Text(contact).font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle).frame(height: 22)
                 ZStack {
                     TextField("", text: $code)
                         .keyboardType(.numberPad)
@@ -76,7 +76,7 @@ struct CodeEntry: View {
                         ForEach(0..<6, id: \.self) { i in
                             let ch = i < code.count ? String(Array(code)[i]) : ""
                             Text(ch)
-                                .font(.x(28, .bold))
+                                .font(.x(.display))
                                 .foregroundStyle(error == .expired ? X.dim : X.ink)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 56)
@@ -97,12 +97,12 @@ struct CodeEntry: View {
                             RoundedRectangle(cornerRadius: 2).fill(dotColor(i)).frame(width: 8, height: 8)
                         }
                     }
-                    Text(status).font(.x(15, .bold)).foregroundStyle(error == nil ? X.muted : X.down)
+                    Text(status).font(.x(.body)).foregroundStyle(error == nil ? X.muted : X.down)
                     Spacer()
                     if error == .expired || left == 0 {
                         Button(action: { if left == 0 { resend() } }) {
                             Text(left > 0 ? "Resend in 0:" + String(format: "%02d", left) : "Resend")
-                                .font(.x(14, .heavy)).monospacedDigit()
+                                .font(.x(.value, .semibold)).monospacedDigit()
                                 .foregroundStyle(left > 0 ? X.muted : X.ink)
                                 .padding(.horizontal, 12).frame(height: 30)
                         }
@@ -154,7 +154,7 @@ struct MakingWallet: View {
                         let st: Quad.State = index > i + 1 ? .done : index == i + 1 ? .now : .off
                         HStack(spacing: 14) {
                             Quad(state: st)
-                            Text(s).font(.x(17, .bold)).foregroundStyle(st == .off ? X.dim : X.ink)
+                            Text(s).font(.x(.title)).foregroundStyle(st == .off ? X.dim : X.ink)
                         }
                         .frame(height: 48)
                     }

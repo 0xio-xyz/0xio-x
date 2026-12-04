@@ -22,6 +22,8 @@
 	<string>$(X_PRICES)</string>
 	<key>XRpcURL</key>
 	<string>$(X_RPC_URL)</string>
+	<key>XSwapURL</key>
+	<string>$(X_SWAP_URL)</string>
 	<key>XInvitesURL</key>
 	<string>$(X_INVITES_URL)</string>
 	<key>XWaitlistURL</key>

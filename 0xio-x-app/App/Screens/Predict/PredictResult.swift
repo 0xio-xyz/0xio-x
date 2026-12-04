@@ -57,18 +57,18 @@ struct PredictResultView: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 0) {
                 MarkView(size: 72).opacity(quiet ? 0.5 : 1)
-                Text(title(j)).font(.x(26, .heavy)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
+                Text(title(j)).font(.x(.display)).tracking(-0.5).padding(.top, 14).contentTransition(.opacity)
                 Text(summary(j))
-                    .font(.x(15)).foregroundStyle(X.muted).padding(.top, 6)
+                    .font(.x(.body, .regular)).foregroundStyle(X.muted).padding(.top, 6)
                 Group {
                     switch j.state {
                     case .pending:
                         HStack(spacing: 12) { Text("Confirming on Solana"); LoadingDots() }
-                            .font(.x(15, .bold)).foregroundStyle(X.muted)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.card))
+                            .font(.x(.body)).foregroundStyle(X.muted)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.card))
                     case .confirmed(let s):
-                        Text("Confirmed in \(s) s").font(.x(15, .bold)).foregroundStyle(X.paper)
-                            .frame(maxWidth: 320).frame(height: 52).background(Capsule().fill(X.ink))
+                        Text("Confirmed in \(s) s").font(.x(.body)).foregroundStyle(X.paper)
+                            .frame(maxWidth: 320).frame(height: 44).background(Capsule().fill(X.ink))
                     case .failed(let why):
                         note(why == .slippage ? "The price moved past your minimum. Nothing was spent." : why == .onChain ? "It failed on Solana. Only the network fee was spent." : "Nothing was spent.")
                     case .notConfirmed:
@@ -82,7 +82,7 @@ struct PredictResultView: View {
             Spacer(minLength: 0).frame(maxHeight: .infinity)
             VStack(spacing: 8) {
                 switch j.state {
-                case .pending: Color.clear.frame(height: 52)
+                case .pending: Color.clear.frame(height: 44)
                 case .failed:
                     InkKey(title: "Try again") { retry(j) }
                     plain("Close") { finish(j) }
@@ -102,11 +102,11 @@ struct PredictResultView: View {
     }
 
     func note(_ t: String) -> some View {
-        Text(t).font(.x(14)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
+        Text(t).font(.x(.value, .regular)).foregroundStyle(X.down).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 300).fixedSize(horizontal: false, vertical: true)
     }
 
     func plain(_ t: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(t).font(.x(15, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
+        Button(action: action) { Text(t).font(.x(.body)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44) }.pressable(0.97)
     }
 
     func finish(_ j: PredictJob) {

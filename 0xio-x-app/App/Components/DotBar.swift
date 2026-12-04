@@ -19,9 +19,9 @@ struct DotBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
-                Text(label).font(.x(heavy ? 13 : 12, heavy ? .semibold : .regular)).foregroundStyle(X.muted).lineLimit(1)
+                Text(label).font(.x(heavy ? .value : .caption, heavy ? .medium : .regular)).foregroundStyle(X.muted).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(value).font(.x(22, .semibold)).tracking(-0.88).monospacedDigit().lineLimit(1)
+                Text(value).font(.x(.title, .semibold)).tracking(-0.3).monospacedDigit().lineLimit(1)
                     .contentTransition(.numericText()).animation(X.press, value: value)
             }
             .frame(height: 26)
@@ -55,7 +55,7 @@ struct DotBar: View {
                     }
                 }
             }
-            .font(.x(12, heavy ? .semibold : .regular)).foregroundStyle(X.muted)
+            .font(.x(.caption, heavy ? .medium : .regular)).foregroundStyle(X.muted)
             .frame(height: 16)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: snapped) { _, new in new != nil }

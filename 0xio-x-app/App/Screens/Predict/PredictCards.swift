@@ -41,7 +41,6 @@ struct PredictHero: View {
     let market: ChainMarket
     var dark = false
     var mono = false
-    var big: CGFloat? = nil
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -50,24 +49,23 @@ struct PredictHero: View {
         case .settled:
             HStack(spacing: 8) {
                 if let w = market.winner { SideTag(side: w, big: true) }
-                Text("won").font(.x(20, .heavy)).foregroundStyle(dark ? X.paper : X.ink)
+                Text("won").font(.x(.title)).foregroundStyle(dark ? X.paper : X.ink)
             }
-            .frame(height: 58, alignment: .leading).padding(.top, 6)
+            .frame(height: 32, alignment: .leading).padding(.top, 6)
         case .awaiting:
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(market.waitingDays(at: t))").font(.x(34, .heavy)).tracking(-1).monospacedDigit()
-                Text("days waiting").font(.x(15, .bold)).foregroundStyle(dark ? X.inkMuted : X.muted)
+                Text("\(market.waitingDays(at: t))").font(.x(.display)).tracking(-0.6).monospacedDigit()
+                Text("days waiting").font(.x(.body)).foregroundStyle(dark ? X.inkMuted : X.muted)
             }
-            .frame(height: 40, alignment: .leading).padding(.top, 8)
+            .frame(height: 32, alignment: .leading).padding(.top, 6)
         case .live:
-            let size = big ?? (dark ? 64 : mono ? 44 : 52)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(PredictFormat.pct(market.chance(at: t))).font(mono ? .mono(size, .bold) : .x(size, .heavy)).tracking(-size * (mono ? 0.06 : 0.04)).monospacedDigit()
+                Text(PredictFormat.pct(market.chance(at: t))).font(mono ? .mono(.display, .bold) : .x(.display)).tracking(mono ? -1.5 : -1).monospacedDigit()
                     .contentTransition(.numericText()).animation(X.easeOut, value: market.chance(at: t))
-                Text("YES").font(.x(17, .heavy)).foregroundStyle(dark ? X.yesOnInk : X.up)
+                Text("YES").font(.x(.title)).foregroundStyle(dark ? X.yesOnInk : X.up)
             }
             .lineLimit(1).minimumScaleFactor(0.6)
-            .frame(height: size + 4, alignment: .leading).padding(.top, 6)
+            .frame(height: 32, alignment: .leading).padding(.top, 6)
         }
     }
 }
@@ -110,7 +108,7 @@ struct PredictCard: View {
     }
 
     var title: some View {
-        Text(market.title).font(.x(20, .bold)).tracking(-0.2).lineLimit(1).truncationMode(.tail).padding(.top, 6)
+        Text(market.title).font(.x(.title)).tracking(-0.2).lineLimit(1).truncationMode(.tail).padding(.top, 6)
     }
 
     @ViewBuilder var meter: some View { if live { PredictMeter(fraction: market.chance(at: t), dark: dark).padding(.top, 4) } }
@@ -123,10 +121,10 @@ struct PredictCard: View {
                 HStack(spacing: 8) {
                     PredictGlyph(listed: listed, size: 30)
                     if let ctx {
-                        Text(ctx.symbol).font(.x(15, .heavy))
-                        if let p = ctx.now ?? ctx.close { Text(PredictFormat.price(p)).font(.x(14, .bold)).monospacedDigit() }
+                        Text(ctx.symbol).font(.x(.body))
+                        if let p = ctx.now ?? ctx.close { Text(PredictFormat.price(p)).font(.x(.value, .semibold)).monospacedDigit() }
                     } else {
-                        Text(market.topic.rawValue).font(.x(15, .heavy))
+                        Text(market.topic.rawValue).font(.x(.body))
                     }
                 }
                 .lineLimit(1)
@@ -155,8 +153,8 @@ struct PredictCard: View {
             } else if ctx != nil || (live && dark) {
                 let start = ctx?.start, now = ctx?.now ?? ctx?.close, ch = start.flatMap { s in now.map { $0 / s - 1 } } ?? 0
                 HStack(spacing: 6) {
-                    Text("Since start").font(.x(13, .semibold)).foregroundStyle(dark ? X.inkMuted : X.muted)
-                    Text(Format.percent(ch, digits: 1)).font(.x(13, .heavy)).foregroundStyle(ch < 0 ? (dark ? X.inkDown : X.down) : (dark ? X.yesOnInk : X.up))
+                    Text("Since start").font(.x(.value)).foregroundStyle(dark ? X.inkMuted : X.muted)
+                    Text(Format.percent(ch, digits: 1)).font(.x(.value, .semibold)).foregroundStyle(ch < 0 ? (dark ? X.inkDown : X.down) : (dark ? X.yesOnInk : X.up))
                     Spacer(minLength: 0)
                     Stat(label: "At start", value: start.map(PredictFormat.price) ?? "", dark: dark)
                 }
@@ -183,7 +181,7 @@ struct PredictCard: View {
             let p = market.chance(at: t)
             HStack(spacing: 8) {
                 score(.yes, p)
-                Text("vs").font(.x(13, .bold)).foregroundStyle(X.muted)
+                Text("vs").font(.x(.value, .semibold)).foregroundStyle(X.muted)
                 score(.no, 1 - p)
             }
             .frame(height: 56).padding(.top, 10)
@@ -194,9 +192,9 @@ struct PredictCard: View {
 
     func score(_ o: Outcome, _ p: Double) -> some View {
         HStack {
-            if o == .yes { Text("YES").font(.x(15, .heavy)).foregroundStyle(X.up) }
-            Text(PredictFormat.pct(p)).font(.x(30, .heavy)).tracking(-0.9).foregroundStyle(X.ink).monospacedDigit().frame(maxWidth: .infinity, alignment: o == .yes ? .trailing : .leading)
-            if o == .no { Text("NO").font(.x(15, .heavy)).foregroundStyle(X.down) }
+            if o == .yes { Text("YES").font(.x(.body)).foregroundStyle(X.up) }
+            Text(PredictFormat.pct(p)).font(.x(.title)).tracking(-0.3).foregroundStyle(X.ink).monospacedDigit().frame(maxWidth: .infinity, alignment: o == .yes ? .trailing : .leading)
+            if o == .no { Text("NO").font(.x(.body)).foregroundStyle(X.down) }
         }
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 14).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -204,14 +202,14 @@ struct PredictCard: View {
     }
 
     var headline: some View {
-        Text(market.title).font(.serif(21)).tracking(-0.2).lineLimit(2).lineSpacing(1).frame(height: 52, alignment: .topLeading).padding(.top, 6)
+        Text(market.title).font(.serif(.title)).tracking(-0.2).lineLimit(2).lineSpacing(1).frame(height: 52, alignment: .topLeading).padding(.top, 6)
     }
 
     @ViewBuilder var culture: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 CoverArt(seed: market.authority.base58, width: 34, height: 34, round: true)
-                Text(PredictFormat.mid(market.authority.base58)).font(.mono(13, .bold)).lineLimit(1)
+                Text(PredictFormat.mid(market.authority.base58)).font(.mono(.value, .semibold)).lineLimit(1)
             }
             Spacer(minLength: 8)
             PredictWhen(market: market, dark: dark)
@@ -226,12 +224,12 @@ struct PredictCard: View {
 
     @ViewBuilder var tech: some View {
         HStack(spacing: 8) {
-            Text("tech").font(.mono(13, .semibold)).foregroundStyle(dark ? X.inkMuted : X.muted)
+            Text("tech").font(.mono(.value, .medium)).foregroundStyle(dark ? X.inkMuted : X.muted)
             Spacer(minLength: 8)
             PredictWhen(market: market, dark: dark)
         }
         .frame(height: 32)
-        Text(market.title).font(.mono(16, .semibold)).tracking(-0.3).lineLimit(1).padding(.top, 6)
+        Text(market.title).font(.mono(.body, .medium)).tracking(-0.3).lineLimit(1).padding(.top, 6)
         PredictHero(market: market, dark: dark, mono: true)
         if live {
             GeometryReader { g in
@@ -250,7 +248,7 @@ struct PredictCard: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 CoverArt(seed: market.address.base58, width: 26, height: 26, radius: 7)
-                Text(market.topic.rawValue).font(.x(15, .heavy))
+                Text(market.topic.rawValue).font(.x(.body))
             }
             Spacer(minLength: 8)
             PredictWhen(market: market, dark: dark)
@@ -267,7 +265,7 @@ struct PredictCard: View {
 struct CoverPill: View {
     let text: String
     var body: some View {
-        Text(text).font(.x(13, .bold)).foregroundStyle(X.paper).lineLimit(1).padding(.horizontal, 10).frame(height: 24)
+        Text(text).font(.x(.value, .semibold)).foregroundStyle(X.paper).lineLimit(1).padding(.horizontal, 10).frame(height: 24)
             .background(Capsule().fill(X.ink.opacity(0.5)))
     }
 }
@@ -277,13 +275,13 @@ struct PredictEmptyHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("0").font(.x(64, .heavy)).tracking(-2.5)
-                Text("live").font(.x(17, .heavy))
+                Text("0").font(.x(.display)).tracking(-0.6)
+                Text("live").font(.x(.title))
             }
             .foregroundStyle(Color(hex: 0x8F8D86))
             .frame(height: 66, alignment: .leading)
             PredictMeter(fraction: 0, dark: true).padding(.top, 4)
-            Text(lastEnded.map { "Last ended " + PredictFormat.day($0) } ?? "No markets yet").font(.x(13, .bold)).foregroundStyle(X.inkMuted).frame(height: 18).padding(.top, 12)
+            Text(lastEnded.map { "Last ended " + PredictFormat.day($0) } ?? "No markets yet").font(.x(.value, .semibold)).foregroundStyle(X.inkMuted).frame(height: 18).padding(.top, 12)
         }
         .padding(.horizontal, 18).frame(maxWidth: .infinity, alignment: .leading).frame(height: 170)
         .background(InkShape(radius: X.r2))

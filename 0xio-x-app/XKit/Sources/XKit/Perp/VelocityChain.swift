@@ -23,6 +23,7 @@ public enum VelocityProgram {
     static let placeIx: [UInt8] = [69, 161, 93, 202, 120, 126, 76, 185]
     static let cancelIx: [UInt8] = [95, 129, 237, 240, 8, 49, 223, 132]
     static let cancelManyIx: [UInt8] = [238, 225, 95, 158, 227, 103, 8, 194]
+    static let modifyIx: [UInt8] = [47, 124, 117, 255, 201, 197, 130, 94]
     static let settleManyIx: [UInt8] = [127, 66, 117, 57, 40, 50, 152, 127]
     static let updateAmmsIx: [UInt8] = [201, 106, 217, 253, 4, 175, 228, 97]
     static let initEscrowIx: [UInt8] = [187, 18, 123, 88, 238, 104, 84, 154]
@@ -112,6 +113,14 @@ public enum VelocityProgram {
         guard let u = user(authority) else { return nil }
         let data = order.map { cancelIx + [1] + Bytes.u32($0) } ?? cancelManyIx + (market.map { [1, 1, 1] + Bytes.u16($0) } ?? [0, 0]) + [0]
         return Instruction(program: id, accounts: [AccountMeta(state), AccountMeta(u, writable: true), AccountMeta(authority, signer: true)] + remaining, data: data)
+    }
+
+    public static func modify(authority: PublicKey, order: UInt32, base: UInt64, price: UInt64?, trigger: UInt64?, remaining: [AccountMeta]) -> Instruction? {
+        guard let u = user(authority) else { return nil }
+        let some = { (v: UInt64?) in v.map { [UInt8(1)] + Bytes.u64($0) } ?? [0] }
+        let params: [UInt8] = [0] + some(base) + some(price) + [0, 0, 0, 0] + some(trigger) + [0, 0, 0, 0, 0] + [1, 1]
+        return Instruction(program: id, accounts: [AccountMeta(state), AccountMeta(u, writable: true), AccountMeta(authority, signer: true)] + remaining,
+                           data: modifyIx + [1] + Bytes.u32(order) + params)
     }
 
     public static func placeAndTake(authority: PublicKey, order: VelocityOrder, remaining: [AccountMeta]) -> Instruction? {

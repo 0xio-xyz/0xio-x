@@ -64,8 +64,20 @@ extension Color {
     }
 }
 
+enum XType: CGFloat {
+    case display = 26, title = 17, body = 15, value = 13, caption = 11
+
+    var weight: Font.Weight {
+        switch self {
+        case .display, .title: .bold
+        case .body: .semibold
+        case .value, .caption: .medium
+        }
+    }
+}
+
 extension Font {
-    static func x(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    static func x(_ type: XType, _ weight: Font.Weight? = nil) -> Font { .system(size: type.rawValue, weight: weight ?? type.weight) }
 }
 
 struct PressStyle: ButtonStyle {
@@ -169,13 +181,13 @@ struct PrimaryButton: View {
     let title: String
     var enabled = true
     var dark = true
-    var height: CGFloat = 54
+    var height: CGFloat = 44
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.x(17, .heavy))
+                .font(.x(.body))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center)
@@ -191,8 +203,8 @@ struct PrimaryButton: View {
 struct ChipButton: View {
     let title: String
     var on = false
-    var height: CGFloat = 40
-    var font: Font = .x(14, .heavy)
+    var height: CGFloat = 28
+    var font: Font = .x(.value, .semibold)
     var mark = true
     let action: () -> Void
 

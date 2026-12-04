@@ -31,7 +31,7 @@ enum DebugScene {
         case "chooser": model.tab = .trade; model.sheet = .chooser("NVDA")
         case "perp": model.tab = .trade; model.pushes = [.perp(Self.arg("-XMkt") ?? "SOL")]
         case "perp-stock": model.tab = .trade; model.pushes = [.perp("TSLA")]
-        case "spot": model.tab = .trade; model.pushes = [.perp("NVDA")]; model.sheet = .spot("NVDA", .buy)
+        case "spot": model.tab = .trade; model.pushes = [.perp(Self.arg("-XMkt") ?? "SOL")]
         case "review": model.tab = .trade; model.pushes = [.perp("SOL")]; model.sheet = .confirm(.perp(symbol: "SOL", side: .long, notional: 1000, leverage: 5, type: .market, limit: nil))
         case "predict", "predict-empty": model.tab = .predict; await predictReady(model)
         case "predict-market", "predict-resolved":

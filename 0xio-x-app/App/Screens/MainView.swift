@@ -190,7 +190,7 @@ struct TabItems: View, Equatable {
         } label: {
             VStack(spacing: 2) {
                 XIcon(name: icon, size: 22, color: on ? X.paper : X.muted)
-                Text(label).font(.x(10, .semibold))
+                Text(label).font(.x(.caption))
             }
             .foregroundStyle(on ? X.paper : X.muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

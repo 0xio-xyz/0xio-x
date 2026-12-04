@@ -44,18 +44,18 @@ struct LendSheet: View {
             let fits = store.fits(side, r)
             ZStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(side.title + " " + k).font(.x(22, .heavy)).lineLimit(1).padding(.top, 30)
+                    Text(side.title + " " + k).font(.x(.title)).lineLimit(1).padding(.top, 30)
                     line(capLabel, LendFmt.q(side == .repay ? store.position.borrow(r.address) : side == .deposit ? store.wallet(r) : cap, k))
                     if side == .deposit && store.wallet(r) <= 0 {
-                        PrimaryButton(title: "Add cash", height: 52) { model.sheet = .cash }
+                        PrimaryButton(title: "Add cash") { model.sheet = .cash }
                     } else {
                         HStack(spacing: 8) {
                             Button { typed = ""; withAnimation(X.sheetMove) { keypad = true } } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text(Format.group(amount, digits: digits)).font(.x(24, .heavy)).foregroundStyle(amount > 0 ? X.ink : X.muted).monospacedDigit()
-                                    Text(k).font(.x(17, .bold))
+                                    Text(Format.group(amount, digits: digits)).font(.x(.display)).foregroundStyle(amount > 0 ? X.ink : X.muted).monospacedDigit()
+                                    Text(k).font(.x(.title))
                                     Spacer(minLength: 4)
-                                    Text(Format.usd(amount * price)).font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail).padding(.trailing, 4)
+                                    Text(Format.usd(amount * price)).font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail).padding(.trailing, 4)
                                 }
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -64,7 +64,7 @@ struct LendSheet: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Amount " + Format.group(amount, digits: digits) + " " + k)
                             Button { set(cap, r, max: true) } label: {
-                                Text("Max").font(.x(15, .heavy)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 44)
+                                Text("Max").font(.x(.body)).foregroundStyle(X.ink).padding(.horizontal, 12).frame(height: 44)
                             }
                             .buttonStyle(DepthPress(radius: 14))
                             .fixedSize()
@@ -84,8 +84,8 @@ struct LendSheet: View {
                             line("Health after", LendFmt.h(a), color: a != nil && a! < 1.2 ? X.down : X.ink)
                         }
                         Text(blocked ? (side == .borrow ? "Withdraw your " + k + " deposit to borrow " + k : "Repay your " + k + " borrow to deposit " + k) : fits ? " " : "Too many assets in this position for one transaction")
-                            .font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 20)
-                        PrimaryButton(title: "Review " + side.rawValue, enabled: amount > 0 && !blocked && fits && amount <= cap * 1.000001, height: 52) {
+                            .font(.x(.value)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 20)
+                        PrimaryButton(title: "Review " + side.rawValue, enabled: amount > 0 && !blocked && fits && amount <= cap * 1.000001) {
                             prepared = nil
                             problem = nil
                             reviewing = true
@@ -97,14 +97,14 @@ struct LendSheet: View {
                 if keypad {
                     Color.black.opacity(0.3).ignoresSafeArea().onTapGesture { withAnimation(X.sheetMove) { keypad = false } }
                     VStack(spacing: 10) {
-                        Text("Amount in " + k).font(.x(17, .bold)).foregroundStyle(X.muted).padding(.top, 22)
-                        Text(typed.isEmpty ? "0" : typed).font(.x(54, .heavy)).tracking(-1.6).foregroundStyle(typed.isEmpty ? X.muted : X.ink)
-                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(height: 72)
-                        Keypad(allowDot: true, keyHeight: 52) { key in
+                        Text("Amount in " + k).font(.x(.title)).foregroundStyle(X.muted).padding(.top, 22)
+                        Text(typed.isEmpty ? "0" : typed).font(.x(.display)).tracking(-0.6).foregroundStyle(typed.isEmpty ? X.muted : X.ink)
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(height: 40)
+                        Keypad(allowDot: true) { key in
                             typed = AmountInput.press(key, to: typed, maxDecimals: digits)
                             set(AmountInput.value(typed), r, keepTyped: true)
                         }
-                        PrimaryButton(title: "Done", height: 52) { withAnimation(X.sheetMove) { keypad = false } }
+                        PrimaryButton(title: "Done") { withAnimation(X.sheetMove) { keypad = false } }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 12)
                     .background(UnevenRoundedRectangle(topLeadingRadius: 38, topTrailingRadius: 38, style: .continuous).fill(X.sheet).ignoresSafeArea())
@@ -114,7 +114,7 @@ struct LendSheet: View {
         } else {
             VStack(spacing: 0) {
                 SheetTitle(text: side.title)
-                Text(store.loaded ? "Lend unavailable" : " ").font(.x(15, .semibold)).foregroundStyle(X.muted)
+                Text(store.loaded ? "Lend unavailable" : " ").font(.x(.body, .medium)).foregroundStyle(X.muted)
                 Spacer(minLength: 0)
             }
         }
@@ -132,9 +132,9 @@ struct LendSheet: View {
         HStack(spacing: 10) {
             Text(l).foregroundStyle(X.muted).lineLimit(1)
             Spacer(minLength: 0)
-            Text(v).font(.x(15, .heavy)).foregroundStyle(color).lineLimit(1).fixedSize().monospacedDigit()
+            Text(v).font(.x(.body)).foregroundStyle(color).lineLimit(1).fixedSize().monospacedDigit()
         }
-        .font(.x(15, .semibold))
+        .font(.x(.body, .medium))
         .frame(minHeight: 28)
     }
 
@@ -161,13 +161,13 @@ struct LendSheet: View {
             }
             .opacity(prepared == nil && problem == nil ? 0.5 : 1)
             .animation(X.fade, value: prepared != nil)
-            Text(problem ?? " ").font(.x(14, .semibold)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 26).padding(.top, 14)
+            Text(problem ?? " ").font(.x(.value)).foregroundStyle(X.down).lineLimit(1).minimumScaleFactor(0.8).frame(height: 26).padding(.top, 14)
             Spacer(minLength: 0)
             ZStack {
                 if prepared != nil, problem == nil {
                     SlideToConfirm(label: "Slide to " + side.rawValue) { confirm() }.transition(.opacity)
                 } else {
-                    Text("Slide to " + side.rawValue).font(.x(17, .bold)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
+                    Text("Slide to " + side.rawValue).font(.x(.title)).foregroundStyle(X.muted).frame(maxWidth: .infinity).frame(height: 64).well(32)
                 }
             }
             .frame(height: 64)
@@ -222,9 +222,9 @@ struct CollateralPick: View {
         let store = model.lend, target = store.reserve(key)
         let wal = store.reserves.filter { $0.address != target?.address && $0.canBeCollateral && store.wallet($0) > 0 && store.position.borrow($0.address) <= 1e-12 }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Collateral for " + (target?.name ?? key)).font(.x(22, .heavy)).lineLimit(1).padding(.top, 30)
+            Text("Collateral for " + (target?.name ?? key)).font(.x(.title)).lineLimit(1).padding(.top, 30)
             if wal.isEmpty {
-                PrimaryButton(title: "Add cash", height: 52) { model.sheet = .cash }
+                PrimaryButton(title: "Add cash") { model.sheet = .cash }
             } else {
                 VStack(spacing: 0) {
                     ForEach(wal) { r in
@@ -241,9 +241,9 @@ struct CollateralPick: View {
     func row(_ l: String, _ v: String, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
             HStack(spacing: 12) {
-                Text(l).font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+                Text(l).font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
-                Text(v).font(.x(17, .heavy)).foregroundStyle(X.ink).lineLimit(1).fixedSize()
+                Text(v).font(.x(.title)).foregroundStyle(X.ink).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 16).frame(minHeight: 46).contentShape(Rectangle())
         }

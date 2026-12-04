@@ -17,14 +17,14 @@ struct TradeTabView: View {
                     HStack(spacing: 8) {
                         XIcon(name: .search, size: 18, color: X.muted)
                         TextField("", text: $query, prompt: Text("Search").foregroundStyle(X.muted))
-                            .font(.x(16)).focused($searching).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .font(.x(.body, .regular)).focused($searching).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.done)
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 44)
                     .well(22)
                     if searching || !q.isEmpty {
-                        Button("Done") { query = ""; searching = false }.font(.x(16, .semibold)).foregroundStyle(X.accent)
+                        Button("Done") { query = ""; searching = false }.font(.x(.body, .medium)).foregroundStyle(X.accent)
                     } else if model.practice {
                         ModeSwitch()
                     }
@@ -38,14 +38,14 @@ struct TradeTabView: View {
                     HStack(spacing: 8) { ForEach(Array(movers)) { MoverTile(asset: $0) } }
                     SectionTitle(title: "Watchlist")
                     let wl = model.watchlist.compactMap { model.catalog?.asset($0) }
-                    if wl.isEmpty { Text("Nothing here yet").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 44) }
+                    if wl.isEmpty { Text("Nothing here yet").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 44) }
                     ForEach(wl) { MarketRow(asset: $0) }
                     SectionTitle(title: "Stocks")
                     ForEach(all.filter { $0.kind == .stock }) { MarketRow(asset: $0) }
                     SectionTitle(title: "Crypto")
                     ForEach(all.filter { $0.kind == .crypto }) { MarketRow(asset: $0) }
                 } else {
-                    if hits.isEmpty { Text("No match").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 44) }
+                    if hits.isEmpty { Text("No match").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 44) }
                     ForEach(hits) { MarketRow(asset: $0) }
                 }
                 if q.isEmpty || !hits.isEmpty { DataCredit().padding(.top, 12).padding(.bottom, 4) }
@@ -85,9 +85,9 @@ struct VolumeCard: View {
     var body: some View {
         let total = MarketVolume.total(model.livePrices?.quotes ?? [:], symbols: model.catalog?.assets.map(\.symbol) ?? [])
         HStack {
-            Text("24h volume").font(.x(16, .bold))
+            Text("24h volume").font(.x(.body))
             Spacer()
-            Rolling(text: total.map(Format.usdShort) ?? " ", font: .x(16, .bold))
+            Rolling(text: total.map(Format.usdShort) ?? " ", font: .x(.body))
         }
         .frame(height: 24)
         .padding(16)
@@ -102,9 +102,9 @@ struct MoverTile: View {
         let ch = model.feed?.change(asset.symbol) ?? 0
         Button { model.choose(asset.symbol) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) { CoinIcon(symbol: asset.symbol, size: 28); Text(asset.symbol).font(.x(14, .bold)).lineLimit(1) }
-                Rolling(text: Format.price(model.prices[asset.symbol]), font: .x(16, .bold), tick: model.prices[asset.symbol]).minimumScaleFactor(0.7)
-                Rolling(text: Format.percent(ch), font: .x(13, .semibold), color: ch >= 0 ? X.up : X.down)
+                HStack(spacing: 6) { CoinIcon(symbol: asset.symbol, size: 28); Text(asset.symbol).font(.x(.value, .semibold)).lineLimit(1) }
+                Rolling(text: Format.price(model.prices[asset.symbol]), font: .x(.body), tick: model.prices[asset.symbol]).minimumScaleFactor(0.7)
+                Rolling(text: Format.percent(ch), font: .x(.value), color: ch >= 0 ? X.up : X.down)
                 DotColumnsView(series: model.feed?.series[asset.symbol] ?? [], rows: 4, lit: ch >= 0 ? .up : .down, cellW: 4, cellH: 4, gapX: 2, gapY: 2).padding(.top, 4)
             }
             .foregroundStyle(X.ink)
@@ -127,8 +127,8 @@ struct MarketRow: View {
                 HStack(spacing: 12) {
                     CoinIcon(symbol: asset.symbol, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(asset.symbol).font(.x(17, .bold)).lineLimit(1)
-                        Text(asset.name).font(.x(14, .medium)).foregroundStyle(X.muted).lineLimit(1)
+                        Text(asset.symbol).font(.x(.title)).lineLimit(1)
+                        Text(asset.name).font(.x(.value)).foregroundStyle(X.muted).lineLimit(1)
                     }
                     .frame(minWidth: 56, alignment: .leading)
                     .layoutPriority(1)
@@ -136,8 +136,8 @@ struct MarketRow: View {
                     DotColumnsView(series: model.feed?.series[asset.symbol] ?? [], rows: 4, lit: up ? .up : .down, cellW: 6, cellH: 4, gapX: 2, gapY: 2)
                         .frame(maxWidth: 94)
                     VStack(alignment: .trailing, spacing: 2) {
-                        Rolling(text: Format.price(model.prices[asset.symbol]), font: .x(17, .bold), tick: model.prices[asset.symbol])
-                        Rolling(text: Format.percent(ch), font: .x(14, .semibold), color: up ? X.up : X.down)
+                        Rolling(text: Format.price(model.prices[asset.symbol]), font: .x(.title), tick: model.prices[asset.symbol])
+                        Rolling(text: Format.percent(ch), font: .x(.value), color: up ? X.up : X.down)
                     }
                     .frame(minWidth: 92, alignment: .trailing)
                     .fixedSize()
@@ -166,8 +166,8 @@ struct ChooserSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 CoinIcon(symbol: symbol, size: 40)
-                Text(symbol).font(.x(22, .heavy)).frame(maxWidth: .infinity, alignment: .leading)
-                Rolling(text: Format.price(model.prices[symbol]), font: .x(22, .bold), tick: model.prices[symbol])
+                Text(symbol).font(.x(.title)).frame(maxWidth: .infinity, alignment: .leading)
+                Rolling(text: Format.price(model.prices[symbol]), font: .x(.title), tick: model.prices[symbol])
             }
             .padding(.top, 24)
             HStack(spacing: 10) {
@@ -202,8 +202,8 @@ struct ChooserSheet: View {
                 if dark && model.practice { PracticeMark(size: 18, color: X.paper) }
             }
             Spacer()
-            Text(title).font(.x(28, .bold)).tracking(-0.5)
-            Text(value).font(.x(20, .bold)).foregroundStyle(valueColor).monospacedDigit().frame(height: 28)
+            Text(title).font(.x(.display)).tracking(-0.5)
+            Text(value).font(.x(.title)).foregroundStyle(valueColor).monospacedDigit().frame(height: 28)
         }
         .foregroundStyle(dark ? X.paper : X.ink)
         .padding(18)

@@ -66,7 +66,7 @@ struct PredictSectionHeader: View {
             glyph
             Text(section.topic.rawValue).font(titleFont).tracking(section.topic == .tech ? -0.9 : -0.44).lineLimit(1).fixedSize()
             Spacer(minLength: 8)
-            Text(section.status).font(section.topic == .tech ? .mono(13, .bold) : .x(13, .bold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+            Text(section.status).font(section.topic == .tech ? .mono(.value, .semibold) : .x(.value, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
         }
         .frame(height: 44)
         .accessibilityElement(children: .combine)
@@ -75,9 +75,9 @@ struct PredictSectionHeader: View {
 
     var titleFont: Font {
         switch section.topic {
-        case .news: .serif(24)
-        case .tech: .mono(22, .bold)
-        default: .x(22, .heavy)
+        case .news: .serif(.title)
+        case .tech: .mono(.title, .bold)
+        default: .x(.title)
         }
     }
 
@@ -91,8 +91,8 @@ struct PredictSectionHeader: View {
             HStack(spacing: -8) {
                 ForEach(Array(faces), id: \.self) { a in CoverArt(seed: a, width: 30, height: 30, round: true).padding(2).background(Circle().fill(X.paper)).padding(-2) }
             }
-        case .news: tile(X.ink) { Text("N").font(.serif(18, .heavy)).foregroundStyle(X.paper) }
-        case .tech: tile(X.well) { Text(">_").font(.mono(12, .heavy)).tracking(-0.7).foregroundStyle(X.ink) }
+        case .news: tile(X.ink) { Text("N").font(.serif(.title)).foregroundStyle(X.paper) }
+        case .tech: tile(X.well) { Text(">_").font(.mono(.caption, .semibold)).tracking(-0.7).foregroundStyle(X.ink) }
         case .other: tile(X.well) { QuadDots(columns: 2, lit: 4, on: X.muted, off: X.muted) }
         }
     }
@@ -131,22 +131,22 @@ struct WatchRow: View {
         Button { model.openPredictMarket(m.id) } label: {
             HStack(spacing: 12) {
                 PredictGlyph(listed: listed, size: 36, round: true)
-                Text(m.title).font(.x(15, .bold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
+                Text(m.title).font(.x(.body)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 switch m.phase(at: t) {
                 case .settled:
-                    if let c = model.predictPrice(m)?.close { Text(PredictFormat.price(c)).font(.x(13, .bold)).foregroundStyle(X.muted).fixedSize() }
+                    if let c = model.predictPrice(m)?.close { Text(PredictFormat.price(c)).font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize() }
                     if let w = m.winner { SideTag(side: w) }
                 case .live:
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(PredictFormat.pct(m.chance(at: t))).font(.x(22, .heavy)).tracking(-0.66).monospacedDigit()
-                        Text("YES").font(.x(12, .heavy)).foregroundStyle(X.up)
+                        Text(PredictFormat.pct(m.chance(at: t))).font(.x(.title)).tracking(-0.3).monospacedDigit()
+                        Text("YES").font(.x(.caption, .semibold)).foregroundStyle(X.up)
                     }
                     .fixedSize()
-                case .awaiting: Text("Waiting").font(.x(13, .bold)).foregroundStyle(X.muted).fixedSize()
+                case .awaiting: Text("Waiting").font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize()
                 }
             }
-            .padding(.horizontal, 14).frame(height: 64)
+            .padding(.horizontal, 14).frame(height: 52)
             .background(RaisedShape(radius: 20, small: true))
             .contentShape(Rectangle())
         }
@@ -162,11 +162,11 @@ struct HeadlineRow: View {
         let m = listed.market, t = Int64(model.now.timeIntervalSince1970), phase = m.phase(at: t)
         Button { model.openPredictMarket(m.id) } label: {
             HStack(spacing: 12) {
-                Text(m.title).font(.serif(18)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                Text(m.title).font(.serif(.title)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                 CoverArt(seed: m.address.base58, width: 56, height: 56, radius: 12)
                     .overlay(alignment: .bottom) {
                         Text(phase == .live ? PredictFormat.pct(m.chance(at: t)) : phase == .awaiting ? "Wait" : m.winner?.label ?? "")
-                            .font(.x(12, .heavy)).foregroundStyle(phase == .settled ? (m.winner == .yes ? X.up : X.down) : X.ink)
+                            .font(.x(.caption, .semibold)).foregroundStyle(phase == .settled ? (m.winner == .yes ? X.up : X.down) : X.ink)
                             .padding(.horizontal, 6).frame(height: 18)
                             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(phase == .settled ? (m.winner == .yes ? X.yesTint : X.noTint) : X.paper))
                             .padding(.bottom, 4)
@@ -188,14 +188,14 @@ struct CompactRow: View {
         Button { model.openPredictMarket(m.id) } label: {
             HStack(spacing: 10) {
                 PredictGlyph(listed: listed, size: 28)
-                Text(m.title).font(.x(15, .bold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
+                Text(m.title).font(.x(.body)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 switch m.phase(at: t) {
                 case .settled:
                     if let w = m.winner { SideTag(side: w) }
-                    Text(PredictFormat.day(m.endTS)).font(.x(13, .bold)).foregroundStyle(X.muted).fixedSize()
-                case .live: Text(PredictFormat.pct(m.chance(at: t)) + " YES").font(.x(13, .bold)).foregroundStyle(X.accent).fixedSize()
-                case .awaiting: Text("Waiting").font(.x(13, .bold)).foregroundStyle(X.muted).fixedSize()
+                    Text(PredictFormat.day(m.endTS)).font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize()
+                case .live: Text(PredictFormat.pct(m.chance(at: t)) + " YES").font(.x(.value, .semibold)).foregroundStyle(X.accent).fixedSize()
+                case .awaiting: Text("Waiting").font(.x(.value, .semibold)).foregroundStyle(X.muted).fixedSize()
                 }
             }
             .padding(.horizontal, 10).frame(height: 48)
@@ -219,7 +219,7 @@ struct CompactList: View {
                         if !expanded {
                             HStack(spacing: -6) { ForEach(rest.prefix(5)) { CoverArt(seed: $0.market.address.base58, width: 22, height: 22, radius: 6) } }
                         }
-                        Text(expanded ? "Show fewer" : "\(rest.count) more settled").font(.x(15, .bold)).foregroundStyle(X.muted)
+                        Text(expanded ? "Show fewer" : "\(rest.count) more settled").font(.x(.body)).foregroundStyle(X.muted)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).frame(height: 48).contentShape(Rectangle())
@@ -258,15 +258,15 @@ struct CryptoSettledCard: View {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         PredictGlyph(listed: listed, size: 26)
-                        Text(symbol).font(.x(15, .heavy))
-                        Text((close.map(PredictFormat.price) ?? "") + " at close").font(.x(13, .semibold)).foregroundStyle(X.muted).opacity(close == nil ? 0 : 1)
+                        Text(symbol).font(.x(.body))
+                        Text((close.map(PredictFormat.price) ?? "") + " at close").font(.x(.value)).foregroundStyle(X.muted).opacity(close == nil ? 0 : 1)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 8)
                     if let w = m.winner { SideTag(side: w) }
                 }
                 .frame(height: 32)
-                Text(m.title).font(.x(17, .bold)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
+                Text(m.title).font(.x(.title)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
                 ZStack {
                     if let c {
                         WindowChart(points: c.points, target: target, window: c.window, color: m.winner == .yes ? X.upDot : X.downDot).transition(.opacity)
@@ -304,13 +304,13 @@ struct SportsFinalCard: View {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         CoverArt(seed: m.address.base58, width: 26, height: 26, radius: 8)
-                        Text("Final").font(.x(15, .heavy))
+                        Text("Final").font(.x(.body))
                     }
                     Spacer(minLength: 8)
-                    Text(PredictFormat.stamp(m.endTS)).font(.x(13, .bold)).foregroundStyle(X.inkMuted).lineLimit(1)
+                    Text(PredictFormat.stamp(m.endTS)).font(.x(.value, .semibold)).foregroundStyle(X.inkMuted).lineLimit(1)
                 }
                 .frame(height: 32)
-                Text(m.title).font(.x(17, .bold)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
+                Text(m.title).font(.x(.title)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
                 HStack(spacing: 6) { half(.yes); half(.no) }.frame(height: 60).padding(.top, 12)
                 HStack(spacing: 14) {
                     Stat(label: "Ran", value: PredictFormat.ran(m), dark: true)
@@ -331,9 +331,9 @@ struct SportsFinalCard: View {
     func half(_ o: Outcome) -> some View {
         let won = listed.market.winner == o
         return HStack {
-            Text(o.label).font(.x(20, .heavy))
+            Text(o.label).font(.x(.title))
             Spacer(minLength: 0)
-            if won { Text("Won").font(.x(15, .heavy)) }
+            if won { Text("Won").font(.x(.body)) }
         }
         .foregroundStyle(won ? X.paper : Color(hex: 0xA9A7A0))
         .padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -357,9 +357,9 @@ struct CulturePoster: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(m.title).font(.serif(26)).tracking(-0.26).lineSpacing(2).lineLimit(3).foregroundStyle(X.paper).multilineTextAlignment(.leading)
+                        Text(m.title).font(.serif(.display)).tracking(-0.26).lineSpacing(2).lineLimit(3).foregroundStyle(X.paper).multilineTextAlignment(.leading)
                         if let w = m.winner {
-                            Text(w.label + " won").font(.x(15, .heavy)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
+                            Text(w.label + " won").font(.x(.body)).foregroundStyle(X.paper).padding(.horizontal, 14).frame(height: 32)
                                 .background(Capsule().fill(w == .yes ? X.up : X.down)).padding(.top, 12)
                         }
                     }
@@ -384,10 +384,10 @@ struct TechSplitCard: View {
                 CoverArt(seed: m.address.base58, width: 150, height: 196)
                     .overlay(alignment: .topLeading) { CoverPill(text: "Tech").padding(12) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("\(m.waitingDays(at: t))").font(.x(76, .heavy)).tracking(-4.5).lineLimit(1).minimumScaleFactor(0.5).frame(height: 76, alignment: .leading)
-                    Text("days waiting").font(.x(15, .bold)).foregroundStyle(X.muted).padding(.top, 2)
+                    Text("\(m.waitingDays(at: t))").font(.x(.display)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.5).frame(height: 34, alignment: .leading)
+                    Text("days waiting").font(.x(.body)).foregroundStyle(X.muted).padding(.top, 2)
                     Spacer(minLength: 4)
-                    Text(m.title).font(.x(15, .bold)).lineLimit(2).lineSpacing(2).multilineTextAlignment(.leading)
+                    Text(m.title).font(.x(.body)).lineLimit(2).lineSpacing(2).multilineTextAlignment(.leading)
                     Stat(label: "Held", value: PredictFormat.usd(listed.pool)).padding(.top, 8)
                 }
                 .foregroundStyle(X.ink)
@@ -414,8 +414,8 @@ struct OtherGrid: View {
             ForEach(shown) { tile($0) }
             Button { if items.count > 7 { withAnimation(X.easeOut) { expanded.toggle() } } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("\(items.count)").font(.x(20, .heavy)).foregroundStyle(X.ink)
-                    Text("settled").font(.x(13, .bold)).foregroundStyle(X.muted)
+                    Text("\(items.count)").font(.x(.title)).foregroundStyle(X.ink)
+                    Text("settled").font(.x(.value, .semibold)).foregroundStyle(X.muted)
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 52)
@@ -432,11 +432,11 @@ struct OtherGrid: View {
                 FlexCover(seed: l.market.address.base58, radius: 12).frame(height: 52)
                     .overlay(alignment: .bottomLeading) {
                         if let w = l.market.winner {
-                            Text(w.label).font(.x(11, .heavy)).foregroundStyle(w == .yes ? X.up : X.down).padding(.horizontal, 6).frame(height: 18)
+                            Text(w.label).font(.x(.caption, .semibold)).foregroundStyle(w == .yes ? X.up : X.down).padding(.horizontal, 6).frame(height: 18)
                                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(w == .yes ? X.yesTint : X.noTint)).padding(6)
                         }
                     }
-                Text(l.market.title).font(.x(13, .bold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail).frame(height: 16)
+                Text(l.market.title).font(.x(.value, .semibold)).foregroundStyle(X.ink).lineLimit(1).truncationMode(.tail).frame(height: 16)
             }
             .contentShape(Rectangle())
         }
@@ -457,8 +457,8 @@ struct PredictTiles: View {
                 Button { model.sheet = .predictList("await") } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(aw.count)").font(.x(28, .heavy)).tracking(-0.56).foregroundStyle(X.ink)
-                            Text("awaiting the creator").font(.x(15, .bold)).foregroundStyle(X.muted).lineLimit(1)
+                            Text("\(aw.count)").font(.x(.display)).tracking(-0.56).foregroundStyle(X.ink)
+                            Text("awaiting the creator").font(.x(.body)).foregroundStyle(X.muted).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                         HStack(spacing: 16) {
@@ -490,8 +490,8 @@ struct PredictTiles: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(value).font(.x(28, .heavy)).tracking(-0.56).foregroundStyle(green ? X.up : X.ink).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(label).font(.x(15, .bold)).foregroundStyle(X.muted).lineLimit(1)
+                    Text(value).font(.x(.display)).tracking(-0.56).foregroundStyle(green ? X.up : X.ink).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(label).font(.x(.body)).foregroundStyle(X.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 GeometryReader { g in

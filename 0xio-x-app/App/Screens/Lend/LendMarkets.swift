@@ -19,7 +19,7 @@ struct UseDial: View {
                     ctx.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(i < lit ? on : off))
                 }
             }
-            Text(Format.apy(fraction, digits: 0)).font(.x(max(9, size * 0.19), .heavy)).monospacedDigit().foregroundStyle(on).lineLimit(1).minimumScaleFactor(0.8)
+            Text(Format.apy(fraction, digits: 0)).font(.system(size: max(11, size * 0.19), weight: .bold)).monospacedDigit().foregroundStyle(on).lineLimit(1).minimumScaleFactor(0.8)
                 .padding(.horizontal, 8)
         }
         .frame(width: size, height: size)
@@ -35,7 +35,7 @@ struct LendLogo: View {
 
     var body: some View {
         if model.logos.missing(name) {
-            Text(String(name.prefix(4))).font(.x(size * 0.28, .heavy)).foregroundStyle(X.paper).lineLimit(1).minimumScaleFactor(0.5)
+            Text(String(name.prefix(4))).font(.system(size: size * 0.28, weight: .bold)).foregroundStyle(X.paper).lineLimit(1).minimumScaleFactor(0.5)
                 .padding(.horizontal, 3)
                 .frame(width: size, height: size)
                 .background(Circle().fill(X.ink))
@@ -99,8 +99,8 @@ struct LendSummary: View {
 
     func cell(_ label: String, _ value: String, _ color: Color = X.ink) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.x(12, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
-            Rolling(text: value, font: .x(17, .heavy), color: color).fixedSize().layoutPriority(1)
+            Text(label).font(.x(.caption)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+            Rolling(text: value, font: .x(.title), color: color).fixedSize().layoutPriority(1)
         }
         .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -115,15 +115,15 @@ struct LendStart: View {
         HStack(spacing: 12) {
             HStack(spacing: 10) {
                 LendDotRow(fraction: 0, columns: 8, off: Color(hex: 0xD6D4CB))
-                Text(best == nil ? " " : "No deposits").font(.x(15, .bold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+                Text(best == nil ? " " : "No deposits").font(.x(.body)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let b = best {
                 Button { model.sheet = .lendInfo(b.id) } label: {
-                    Text("Start with " + b.name).font(.x(14, .bold)).foregroundStyle(X.paper).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 16).frame(height: 36)
+                    Text("Start with " + b.name).font(.x(.value, .semibold)).foregroundStyle(X.paper).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 12).frame(height: 28)
                 }
-                .buttonStyle(DepthPress(radius: 18, ink: true))
+                .buttonStyle(DepthPress(radius: 14, ink: true))
             }
         }
         .padding(.horizontal, 16)
@@ -145,7 +145,7 @@ struct LendHero: View {
         Button { if let r { model.sheet = .lendInfo(r.id) } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Text("Best rate right now").font(.x(13, .bold)).foregroundStyle(X.paper).lineLimit(1)
+                    Text("Best rate right now").font(.x(.value, .semibold)).foregroundStyle(X.paper).lineLimit(1)
                         .padding(.horizontal, 10).frame(height: 26)
                         .background(X.paper.opacity(0.12), in: Capsule())
                     Spacer(minLength: 0)
@@ -157,9 +157,9 @@ struct LendHero: View {
                         if let r { LendLogo(name: r.name, size: 64) } else { Circle().fill(X.paper.opacity(0.12)).frame(width: 64, height: 64) }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(62, .heavy)).tracking(-2.8).monospacedDigit()
+                        Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(.display)).tracking(-0.6).monospacedDigit()
                             .foregroundStyle(X.paper).lineLimit(1).minimumScaleFactor(0.8).frame(height: 64)
-                        Text(r.map { "Earn APY on " + $0.name } ?? " ").font(.x(15, .bold)).foregroundStyle(X.inkUp)
+                        Text(r.map { "Earn APY on " + $0.name } ?? " ").font(.x(.body)).foregroundStyle(X.inkUp)
                             .lineLimit(1).truncationMode(.tail).frame(height: 20)
                     }
                 }
@@ -182,12 +182,12 @@ struct LendHero: View {
         let paused = still || !onScreen || phase != .active || model.tab != .lend || !model.pushes.isEmpty
         return HStack(spacing: 8) {
             Text(failed && r == nil ? "Could not reach Solana" : Format.usd(LendBrowse.examplePrincipalUSD, digits: 0) + " here earned today")
-                .font(.x(13, .semibold)).foregroundStyle(failed && r == nil ? X.inkDown : X.inkLabel).lineLimit(1).truncationMode(.tail)
+                .font(.x(.value)).foregroundStyle(failed && r == nil ? X.inkDown : X.inkLabel).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
             if let r {
                 TimelineView(.animation(minimumInterval: 1, paused: paused)) { ctx in
                     Text(Format.usd(LendBrowse.earnedToday(apy: r.supplyAPY, seconds: LendBrowse.secondsToday(ctx.date)), digits: 6))
-                        .font(.x(17, .heavy)).monospacedDigit().foregroundStyle(X.paper).lineLimit(1).fixedSize()
+                        .font(.x(.title)).monospacedDigit().foregroundStyle(X.paper).lineLimit(1).fixedSize()
                 }
                 .layoutPriority(1)
             }
@@ -212,19 +212,19 @@ struct LendFeatureCard: View {
                     UseDial(fraction: r?.utilization ?? 0, size: 46)
                 }
                 .frame(height: 46)
-                Text(r?.name ?? " ").font(.x(15, .heavy)).lineLimit(1).truncationMode(.tail).frame(height: 20).padding(.top, 10)
+                Text(r?.name ?? " ").font(.x(.body)).lineLimit(1).truncationMode(.tail).frame(height: 20).padding(.top, 10)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         apy
-                        Text("earn").font(.x(14, .bold)).foregroundStyle(X.up).fixedSize()
+                        Text("earn").font(.x(.value, .semibold)).foregroundStyle(X.up).fixedSize()
                     }
                     apy
                 }
                 .frame(height: 38, alignment: .leading)
                 .padding(.top, 2)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("Borrow").font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1)
-                    Text(r.map { $0.canBorrow ? Format.apy($0.borrowAPY) : "Off" } ?? " ").font(.x(13, .heavy)).monospacedDigit().fixedSize()
+                    Text("Borrow").font(.x(.value)).foregroundStyle(X.muted).lineLimit(1)
+                    Text(r.map { $0.canBorrow ? Format.apy($0.borrowAPY) : "Off" } ?? " ").font(.x(.value, .semibold)).monospacedDigit().fixedSize()
                 }
                 .frame(height: 18)
                 .padding(.top, 4)
@@ -240,7 +240,7 @@ struct LendFeatureCard: View {
     }
 
     var apy: some View {
-        Text(reserve.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(34, .heavy)).tracking(-1.6).lineLimit(1).fixedSize()
+        Text(reserve.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(.display)).tracking(-0.6).lineLimit(1).fixedSize()
     }
 }
 
@@ -255,12 +255,12 @@ struct LendGridCard: View {
                 if let r { LendLogo(name: r.name, size: 26) } else { Circle().fill(X.well).frame(width: 26, height: 26) }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 4) {
-                        Text(r?.name ?? " ").font(.x(14, .heavy)).lineLimit(1).truncationMode(.tail)
+                        Text(r?.name ?? " ").font(.x(.value, .semibold)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(15, .heavy)).fixedSize().layoutPriority(1)
+                        Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(.body)).fixedSize().layoutPriority(1)
                     }
                     .frame(height: 18)
-                    Text(r.map { Format.apy($0.utilization, digits: 0) + " used" } ?? " ").font(.x(12, .bold)).foregroundStyle(X.muted).lineLimit(1).frame(height: 15)
+                    Text(r.map { Format.apy($0.utilization, digits: 0) + " used" } ?? " ").font(.x(.caption, .semibold)).foregroundStyle(X.muted).lineLimit(1).frame(height: 15)
                 }
             }
             .foregroundStyle(X.ink)
@@ -283,11 +283,11 @@ struct LendMarketSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 LendLogo(name: r?.name ?? key, size: 52)
-                Text(r?.name ?? key).font(.x(24, .heavy)).lineLimit(1).truncationMode(.tail)
+                Text(r?.name ?? key).font(.x(.display)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
                 UseDial(fraction: r?.utilization ?? 0, size: 56)
             }
-            .frame(height: 56)
+            .frame(height: 44)
             HStack(spacing: 8) {
                 tile("Earn APY", r.map { Format.apy($0.supplyAPY) } ?? " ", X.up)
                 tile("Borrow APY", r.map { $0.canBorrow ? Format.apy($0.borrowAPY) : "Off" } ?? " ", X.ink)
@@ -305,7 +305,7 @@ struct LendMarketSheet: View {
             .padding(.horizontal, 16).padding(.vertical, 4)
             .background(X.raise, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.top, 16)
-            if let r { actions(r).padding(.top, 14) } else { Color.clear.frame(height: 52).padding(.top, 14) }
+            if let r { actions(r).padding(.top, 14) } else { Color.clear.frame(height: 44).padding(.top, 14) }
         }
         .foregroundStyle(X.ink)
         .padding(.horizontal, 14).padding(.top, 22).padding(.bottom, Self.floating ? 20 : 30)
@@ -329,9 +329,9 @@ struct LendMarketSheet: View {
         let owes = p.borrow(r.address) > 1e-12, holds = p.deposit(r.address) > 0
         let other = p.deposits.contains { $0.reserve != r.address && (model.lend.byAddress[$0.reserve]?.canBeCollateral ?? false) }
         HStack(spacing: 8) {
-            PrimaryButton(title: "Supply", enabled: r.active && !owes, height: 52) { model.sheet = .lend(.deposit, k) }
+            PrimaryButton(title: "Supply", enabled: r.active && !owes) { model.sheet = .lend(.deposit, k) }
             if r.canBorrow {
-                PrimaryButton(title: "Borrow", enabled: !holds, dark: false, height: 52) { model.sheet = other ? .lend(.borrow, k) : .collateralPick(k) }
+                PrimaryButton(title: "Borrow", enabled: !holds, dark: false) { model.sheet = other ? .lend(.borrow, k) : .collateralPick(k) }
             }
         }
     }
@@ -349,17 +349,17 @@ struct LendMarketSheet: View {
 
     func tileLine(_ label: String, _ value: String, _ color: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+            Text(label).font(.x(.value)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
             Spacer(minLength: 0)
-            Text(value).font(.x(20, .heavy)).tracking(-0.4).foregroundStyle(color).fixedSize()
+            Text(value).font(.x(.title)).tracking(-0.3).foregroundStyle(color).fixedSize()
         }
     }
 
     func row(_ label: String, _ value: String?) -> some View {
         HStack(spacing: 12) {
-            Text(label).font(.x(15)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+            Text(label).font(.x(.body, .regular)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
-            Text(value ?? " ").font(.x(15, .semibold)).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(1)
+            Text(value ?? " ").font(.x(.body, .medium)).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(1)
         }
         .frame(height: 44)
         .accessibilityElement(children: .combine)

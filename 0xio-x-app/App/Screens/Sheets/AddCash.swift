@@ -24,7 +24,7 @@ struct AddCashTiles: View {
                 CashGlyph(kind: icon)
                     .frame(width: 40, height: 40)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(soon ? X.dim : X.ink))
-                Text(title).font(.x(17, .bold)).foregroundStyle(soon ? X.muted : X.ink).lineLimit(1)
+                Text(title).font(.x(.title)).foregroundStyle(soon ? X.muted : X.ink).lineLimit(1)
                 HStack(spacing: 4) { ForEach(tokens, id: \.self) { CoinIcon(symbol: $0, size: 18).accessibilityLabel($0) } }.frame(height: 18)
             }
             .frame(maxWidth: .infinity).frame(height: 120)
@@ -107,7 +107,7 @@ struct TokenChip: View {
     var body: some View {
         HStack(spacing: 6) {
             CoinIcon(symbol: symbol, size: 20)
-            Text(label).font(.x(13, .bold)).lineLimit(1).fixedSize()
+            Text(label).font(.x(.value, .semibold)).lineLimit(1).fixedSize()
         }
         .padding(.leading, 4).padding(.trailing, 10).frame(height: 28)
         .background(Capsule().fill(X.card))
@@ -124,7 +124,7 @@ struct TransferInView: View {
         let px: CGFloat = compact ? 150 : 180
         VStack(spacing: 0) {
             ZStack {
-                Text("Transfer in").font(.x(17, .bold))
+                Text("Transfer in").font(.x(.title))
                 HStack { BackButton { model.pop() }.padding(.leading, -12); Spacer() }
             }
             .frame(height: 44)
@@ -145,21 +145,21 @@ struct TransferInView: View {
                     .textSelection(.enabled)
             }
             .padding(.top, 14)
-            Text("Send only on Solana").font(.x(15, .bold)).foregroundStyle(X.accent).padding(.top, 10)
+            Text("Send only on Solana").font(.x(.body)).foregroundStyle(X.accent).padding(.top, 10)
             HStack(spacing: 8) {
                 Button {
                     UIPasteboard.general.string = address
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
                 } label: {
-                    Text(copied ? "Copied" : "Copy address").font(.x(16, .bold)).foregroundStyle(X.paper).frame(maxWidth: .infinity).frame(height: 50)
+                    Text(copied ? "Copied" : "Copy address").font(.x(.body)).foregroundStyle(X.paper).frame(maxWidth: .infinity).frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(X.ink))
                         .contentTransition(.opacity)
                 }
                 .pressable(0.97)
                 .accessibilityValue(copied ? "Copied" : "")
                 ShareLink(item: address) {
-                    Text("Share").font(.x(16, .bold)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 50)
+                    Text("Share").font(.x(.body)).foregroundStyle(X.ink).frame(maxWidth: .infinity).frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(X.card))
                 }
                 .pressable(0.97)

@@ -151,13 +151,13 @@ struct PasskeyOffer: View {
                 .frame(width: 88, height: 88)
                 .raised(26)
                 .padding(.bottom, 20)
-            Text("Create a passkey").font(.x(28, .heavy)).multilineTextAlignment(.center).minimumScaleFactor(0.7)
-            Text(email).font(.x(16, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle).padding(.top, 12)
+            Text("Create a passkey").font(.x(.display)).multilineTextAlignment(.center).minimumScaleFactor(0.7)
+            Text(email).font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.middle).padding(.top, 12)
             Spacer()
             VStack(spacing: 8) {
                 PrimaryButton(title: "Create passkey", enabled: !busy, height: 48, action: create)
                 Button(action: skip) {
-                    Text("Not now").font(.x(17, .semibold)).foregroundStyle(X.ink).frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: 48)
+                    Text("Not now").font(.x(.title, .semibold)).foregroundStyle(X.ink).frame(maxWidth: .infinity, alignment: .center).multilineTextAlignment(.center).frame(height: 48)
                 }
                 .pressable()
                 .disabled(busy)

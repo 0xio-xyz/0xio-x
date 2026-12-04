@@ -8,18 +8,18 @@ struct SignalAlerts: View {
         let g = model.signals, st = g.settings
         let r = g.result(st.island.odds)
         VStack(alignment: .leading, spacing: 10) {
-            Text("Island").font(.x(15, .semibold)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4)
+            Text("Island").font(.x(.body, .medium)).foregroundStyle(X.muted).frame(height: 20).padding(.horizontal, 4)
             IslandSetting()
             card {
-                Text("Leverage odds").font(.x(17, .bold)).frame(maxWidth: .infinity, minHeight: 31, alignment: .leading)
+                Text("Leverage odds").font(.x(.title)).frame(maxWidth: .infinity, minHeight: 31, alignment: .leading)
                 Rail(odds: r?.odds, red: st.redNumber, island: st.redIsland)
                 HStack {
-                    Text("Red number").font(.x(15)).foregroundStyle(X.muted)
+                    Text("Red number").font(.x(.body, .regular)).foregroundStyle(X.muted)
                     Spacer()
                     StepPick(value: "\(st.redNumber)%", step: { d in model.signals.update { $0.stepRed(d) } }, by: 5)
                 }
                 HStack {
-                    Text("Red island").font(.x(15)).foregroundStyle(X.muted)
+                    Text("Red island").font(.x(.body, .regular)).foregroundStyle(X.muted)
                     Spacer()
                     StepPick(value: "\(st.redIsland)%", step: { d in model.signals.update { $0.stepIsland(d) } }, by: 5)
                 }
@@ -27,7 +27,7 @@ struct SignalAlerts: View {
             .padding(.top, 12)
             card {
                 Toggle(isOn: Binding(get: { st.spikeAlerts }, set: { v in withAnimation(X.fade) { model.signals.update { $0.spikeAlerts = v } } })) {
-                    Text("Money flow spikes").font(.x(17, .bold))
+                    Text("Money flow spikes").font(.x(.title))
                 }
                 .tint(X.accent)
                 .frame(minHeight: 31)
@@ -38,7 +38,7 @@ struct SignalAlerts: View {
             }
             card {
                 Toggle(isOn: Binding(get: { st.flipAlerts }, set: { v in withAnimation(X.fade) { model.signals.update { $0.flipAlerts = v } } })) {
-                    Text("Crowding flips").font(.x(17, .bold))
+                    Text("Crowding flips").font(.x(.title))
                 }
                 .tint(X.accent)
                 .frame(minHeight: 31)
@@ -86,7 +86,7 @@ struct IslandSetting: View {
                 .accessibilityLabel(empty ? "Island off" : face.title)
                 .accessibilityHint("Shows the expanded island")
                 Text(position == nil ? " " : "Your open position shows until it closes")
-                    .font(.x(13, .semibold)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+                    .font(.x(.value)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity).frame(height: 20).padding(.top, 8)
                 ScrollView(.horizontal) { options(c).padding(.horizontal, 2) }
                     .scrollIndicators(.hidden)
@@ -140,7 +140,7 @@ struct IslandSetting: View {
             VStack(spacing: 10) {
                 IslandPill(face: face(k), off: k == .off, mini: true)
                     .overlay { if on { Capsule().strokeBorder(Color(hex: 0x3A3A3A), lineWidth: 1) } }
-                Text(k.name).font(.x(13.5, .semibold)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1)
+                Text(k.name).font(.x(.value)).foregroundStyle(on ? X.paper : X.ink).lineLimit(1)
             }
             .frame(width: 150, height: 96)
             .background { if on { InkShape(radius: 18) } else { RaisedShape(radius: 18, small: true) } }
@@ -199,8 +199,8 @@ struct IslandPill: View {
             }
             if expanded {
                 VStack(spacing: 4) {
-                    Text(face.title).font(.x(15, .bold)).foregroundStyle(.white)
-                    Text(face.line).font(.x(13)).foregroundStyle(Color(hex: 0xBDBDBD))
+                    Text(face.title).font(.x(.body)).foregroundStyle(.white)
+                    Text(face.line).font(.x(.value, .regular)).foregroundStyle(Color(hex: 0xBDBDBD))
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .padding(.horizontal, 16).padding(.top, 40)
@@ -209,9 +209,9 @@ struct IslandPill: View {
             } else if !off {
                 HStack(spacing: 6) {
                     if let a = face.arc { MoodArc(value: a, dots: 11, dot: 11, dark: true).frame(width: mini ? 22 : 26) }
-                    else { Text(face.lead).font(.x(mini ? 12 : 14, .semibold)).lineLimit(1).fixedSize() }
+                    else { Text(face.lead).font(.x(mini ? .caption : .value)).lineLimit(1).fixedSize() }
                     Spacer(minLength: 4)
-                    Text(face.value).font(.x(mini ? 12 : 14, .semibold)).monospacedDigit().foregroundStyle(face.up ? Color(hex: 0x5FD39A) : Color(hex: 0xF5F5F5)).lineLimit(1).fixedSize()
+                    Text(face.value).font(.x(mini ? .caption : .value)).monospacedDigit().foregroundStyle(face.up ? Color(hex: 0x5FD39A) : Color(hex: 0xF5F5F5)).lineLimit(1).fixedSize()
                 }
                 .foregroundStyle(Color(hex: 0xF5F5F5))
                 .padding(.leading, mini ? 9 : 12).padding(.trailing, mini ? 10 : 14)

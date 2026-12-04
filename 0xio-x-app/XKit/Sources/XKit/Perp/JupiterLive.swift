@@ -89,9 +89,10 @@ public enum JupiterIntent: Sendable, Equatable {
     case close(market: JupiterMarket, side: Side, slippageBps: UInt64)
     case trigger(market: JupiterMarket, side: Side, kind: JupiterTrigger, price: UInt64)
     case cancel(request: PublicKey, JupiterPositionRequest)
+    case edit(request: PublicKey, JupiterPositionRequest, price: UInt64, sizeUsd: UInt64)
 }
 
-public enum JupiterKind: String, Sendable, Equatable { case open, decrease, close, takeProfit, stopLoss, cancel }
+public enum JupiterKind: String, Sendable, Equatable { case open, decrease, close, takeProfit, stopLoss, cancel, edit }
 
 public enum JupiterBuildError: Error, Equatable { case unavailable, closed, staleOracle, tooSmall, noPosition, notEnoughUSDC, notEnoughSOL, overLeverage, overCapacity, badTrigger, notCancellable }
 
@@ -120,6 +121,7 @@ public struct JupiterReview: Sendable, Equatable {
     public let receive: UInt64?
     public let rent: UInt64
     public var networkFee: UInt64 = PredictCosts.signatureFee
+    public var edit: OrderEdit?
     public let request: String
     public let position: String
     public let network: String
@@ -143,7 +145,7 @@ public struct JupiterTrade: Sendable, Equatable {
         guard let current, current == scope, PredictNetwork.chain(scope) == network, payer.base58 == current.address else { throw TransactionError.scope }
     }
 
-    public var watch: JupiterWatch.Target { JupiterWatch.Target(kind: review.kind, request: request, position: position, before: before) }
+    public var watch: JupiterWatch.Target { JupiterWatch.Target(kind: review.kind, request: request, position: position, before: before, trigger: review.kind == .edit ? review.triggerPrice : nil) }
 
     static func limit(_ price: UInt64, slippageBps: UInt64, up: Bool) -> UInt64 {
         up ? JMath.mulDivUp(price, JMath.bps + slippageBps, JMath.bps) : JMath.mulDiv(price, JMath.bps - min(slippageBps, JMath.bps - 1), JMath.bps)
@@ -260,6 +262,39 @@ public struct JupiterTrade: Sendable, Equatable {
                                    limitPrice: nil, minimumOut: nil, slippageBps: 0, triggerPrice: trigger, positionFee: fee.base, impactFee: fee.impact, swapFee: 0, borrowFee: borrow,
                                    liquidation: liq, pnl: gain, receive: JMath.tokens(usd: usd, decimals: usdc.decimals, price: usdcPrice), rent: requestRent + walletRent,
                                    request: req.base58, position: p.address.base58, network: network, program: JupiterProgram.id.base58)
+        case let .edit(address, r, trigger, sizeUsd):
+            guard r.owner == payer, !r.executed, r.type == .trigger, let side = r.side, let above = r.triggerAbove, let m = JupiterMarket.of(custody: r.custody) else { throw JupiterBuildError.notCancellable }
+            let (c, price, _) = try market(m)
+            guard c.allowDecrease, !c.disableCloseRequest else { throw JupiterBuildError.closed }
+            let (p, cc) = try held(m, side)
+            guard p.address == r.position else { throw JupiterBuildError.noPosition }
+            let kind: OrderEditKind = above == (side == .long) ? .takeProfit : .stopLoss
+            let liq = JMath.liquidationPrice(p, custody: c, borrowFee: JMath.borrowFee(p, collateral: cc, now: now))
+            let oldSize = r.entirePosition == true ? p.sizeUsd : min(r.sizeUsdDelta, p.sizeUsd), entire = sizeUsd >= p.sizeUsd
+            let ctx = OrderEdit.Context(mark: Double(price) / 1e6, long: side == .long, position: Double(p.sizeUsd) / 1e6, liquidation: liq.map { Double($0) / 1e6 }, freeMargin: nil, marginRatio: 0)
+            let sameSize = entire ? r.entirePosition == true : r.entirePosition != true && r.sizeUsdDelta == sizeUsd
+            let edit = OrderEdit(kind: kind, oldPrice: Double(r.triggerPrice ?? 0) / 1e6, oldSize: Double(oldSize) / 1e6, price: Double(trigger) / 1e6,
+                                 size: Double(entire ? p.sizeUsd : sizeUsd) / 1e6, inPlace: sameSize)
+            if let problem = OrderEdit.check(kind: kind, oldPrice: edit.oldPrice, oldSize: edit.oldSize, price: edit.price, size: edit.size, ctx) { throw problem }
+            if sameSize {
+                guard let ix = JupiterProgram.updateTriggerRequest(owner: payer, request: address, r, custody: c, triggerPrice: trigger) else { throw TransactionError.noPayer }
+                ixs.append(ix)
+                request = address
+            } else {
+                guard sizeUsd > 0, let ata = PredictProgram.createATAIdempotent(payer: payer, owner: payer, mint: r.mint),
+                      let close = JupiterProgram.closeRequest(owner: payer, request: address, r),
+                      let (ix, req) = JupiterProgram.triggerRequest(owner: payer, position: p, custody: c, desiredMint: r.mint, triggerPrice: trigger, above: above, counter: counter,
+                                                                     sizeUsd: entire ? nil : sizeUsd) else { throw TransactionError.noPayer }
+                ixs += [ata, close, ix]
+                request = req
+            }
+            positionKey = p.address; before = p
+            var rv = JupiterReview(kind: .edit, market: m.rawValue, side: side, collateralIn: 0, collateralUsdDelta: 0, sizeUsdDelta: entire ? p.sizeUsd : sizeUsd, sizeUsd: p.sizeUsd,
+                                   collateralUsd: p.collateralUsd, leverage: nil, estimatedPrice: price, limitPrice: nil, minimumOut: nil, slippageBps: 0, triggerPrice: trigger,
+                                   positionFee: 0, impactFee: 0, swapFee: 0, borrowFee: 0, liquidation: liq, pnl: nil, receive: nil, rent: sameSize ? 0 : requestRent, request: request.base58,
+                                   position: p.address.base58, network: network, program: JupiterProgram.id.base58)
+            rv.edit = edit
+            review = rv
         case let .cancel(address, r):
             guard r.owner == payer, !r.executed, r.type == .trigger || now > r.updateTime + book.pool.maxRequestExecutionSec else { throw JupiterBuildError.notCancellable }
             guard let c = book.custodies[r.custody], !c.disableCloseRequest else { throw JupiterBuildError.closed }
@@ -291,8 +326,9 @@ public enum JupiterWatch {
         public let request: PublicKey
         public let position: PublicKey
         public let before: JupiterPosition?
-        public init(kind: JupiterKind, request: PublicKey, position: PublicKey, before: JupiterPosition?) {
-            self.kind = kind; self.request = request; self.position = position; self.before = before
+        public let trigger: UInt64?
+        public init(kind: JupiterKind, request: PublicKey, position: PublicKey, before: JupiterPosition?, trigger: UInt64? = nil) {
+            self.kind = kind; self.request = request; self.position = position; self.before = before; self.trigger = trigger
         }
     }
 
@@ -314,6 +350,9 @@ public enum JupiterWatch {
         case .cancel:
             if req == nil, tx == .confirmed { return .done }
             return .pending
+        case .edit:
+            guard tx == .confirmed else { return .pending }
+            return req != nil && req?.triggerPrice == t.trigger ? .done : .notDone
         case .open, .decrease, .close:
             if req != nil || (t.before != nil && pos == nil) { return .pending }
             if moved(t.before, pos) { return .done }
@@ -428,5 +467,21 @@ public extension JupiterBook {
                                       pnl: Double(gain) / 1e6, marginRatio: equity > 0 ? maintenance / equity : 9.99)
             return (position, quote)
         }
+    }
+}
+
+public enum JupiterEdit {
+    public static func kind(_ r: JupiterPositionRequest) -> OrderEditKind? {
+        guard r.type == .trigger, !r.executed, let side = r.side, let above = r.triggerAbove else { return nil }
+        return above == (side == .long) ? .takeProfit : .stopLoss
+    }
+
+    public static func size(_ r: JupiterPositionRequest, position p: JupiterPosition) -> UInt64 { r.entirePosition == true ? p.sizeUsd : min(r.sizeUsdDelta, p.sizeUsd) }
+
+    public static func context(_ book: JupiterBook, account a: JupiterAccount, request r: JupiterPositionRequest, now: Int64) -> OrderEdit.Context? {
+        guard let side = r.side, let m = JupiterMarket.of(custody: r.custody), let c = book.custody(m), let price = book.price(c, now: now),
+              let p = a.position(m, side), p.address == r.position, let cc = book.custodies[p.collateralCustody] else { return nil }
+        let liq = JMath.liquidationPrice(p, custody: c, borrowFee: JMath.borrowFee(p, collateral: cc, now: now))
+        return OrderEdit.Context(mark: Double(price) / 1e6, long: side == .long, position: Double(p.sizeUsd) / 1e6, liquidation: liq.map { Double($0) / 1e6 }, freeMargin: nil, marginRatio: 0)
     }
 }

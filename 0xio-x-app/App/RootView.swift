@@ -23,6 +23,9 @@ struct RootView: View {
             }
             .scaleEffect(contentScale)
             #if DEBUG
+            .frame(width: DebugScene.arg("-XWidth").flatMap(Double.init).map { CGFloat($0) })
+            #endif
+            #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-XLivePreview"), model.phase == .main { LivePreview() }
             #endif
             if launching {

@@ -20,16 +20,16 @@ struct PredictMarketView: View {
                         BackButton { model.pop() }.padding(.leading, -12)
                         HStack(spacing: 8) {
                             PredictGlyph(listed: l, size: 26)
-                            Text(m.topic.rawValue).font(.x(15, .semibold)).foregroundStyle(X.muted)
+                            Text(m.topic.rawValue).font(.x(.body, .medium)).foregroundStyle(X.muted)
                         }
                         Spacer(minLength: 8)
                         statusPill(phase)
                     }
                     .frame(height: 44)
-                    Text(m.title).font(.x(22, .heavy)).tracking(-0.44).lineLimit(2).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                    Text(m.title).font(.x(.title)).tracking(-0.3).lineLimit(2).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                     hero(l, phase, t).padding(.top, 12)
                     if yes > 0 || no > 0 {
-                        Text("Your position").font(.x(17, .heavy)).padding(.top, 20).padding(.bottom, 8)
+                        Text("Your position").font(.x(.title)).padding(.top, 20).padding(.bottom, 8)
                         VStack(spacing: 8) {
                             if yes > 0 { position(.yes, yes, m, phase, t) }
                             if no > 0 { position(.no, no, m, phase, t) }
@@ -73,7 +73,7 @@ struct PredictMarketView: View {
         case .awaiting: ("Awaiting creator", X.card, X.ink)
         case .settled: ("Resolved", X.card, X.muted)
         }
-        return Text(text).font(.x(13, .bold)).foregroundStyle(ink).lineLimit(1).fixedSize().padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(fill))
+        return Text(text).font(.x(.value, .semibold)).foregroundStyle(ink).lineLimit(1).fixedSize().padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(fill))
     }
 
     @ViewBuilder func hero(_ l: PredictListed, _ phase: PredictPhase, _ t: Int64) -> some View {
@@ -82,9 +82,9 @@ struct PredictMarketView: View {
         case .live:
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Ends in").font(.x(13, .semibold)).foregroundStyle(X.inkMuted)
+                    Text("Ends in").font(.x(.value)).foregroundStyle(X.inkMuted)
                     Spacer(minLength: 8)
-                    HStack(spacing: 5) { ClockGlyph(color: X.paper); Text(PredictFormat.clock(m.endTS - t)).monospacedDigit() }.font(.x(15, .bold)).foregroundStyle(X.paper)
+                    HStack(spacing: 5) { ClockGlyph(color: X.paper); Text(PredictFormat.clock(m.endTS - t)).monospacedDigit() }.font(.x(.body)).foregroundStyle(X.paper)
                 }
                 .frame(height: 20)
                 PredictHero(market: m, dark: true)
@@ -111,9 +111,9 @@ struct PredictMarketView: View {
         case .settled:
             HStack(spacing: 8) {
                 if let w = m.winner { SideTag(side: w, big: true) }
-                Text("won").font(.x(20, .heavy))
+                Text("won").font(.x(.title))
                 Spacer(minLength: 8)
-                Text(PredictFormat.day(m.endTS)).font(.x(13, .bold)).foregroundStyle(X.muted)
+                Text(PredictFormat.day(m.endTS)).font(.x(.value, .semibold)).foregroundStyle(X.muted)
             }
             .frame(height: 44)
             .padding(.horizontal, 16).padding(.vertical, 14)
@@ -130,11 +130,11 @@ struct PredictMarketView: View {
         }
         return HStack(spacing: 10) {
             SideTag(side: o)
-            Text(PredictFormat.shares(shares) + " shares").font(.x(15, .bold)).lineLimit(1)
+            Text(PredictFormat.shares(shares) + " shares").font(.x(.body)).lineLimit(1)
             Spacer(minLength: 8)
-            if let value { Text(value).font(.x(15, .heavy)).monospacedDigit().lineLimit(1).fixedSize() }
+            if let value { Text(value).font(.x(.body)).monospacedDigit().lineLimit(1).fixedSize() }
         }
-        .padding(.horizontal, 12).frame(height: 52)
+        .padding(.horizontal, 12).frame(height: 44)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
     }
 

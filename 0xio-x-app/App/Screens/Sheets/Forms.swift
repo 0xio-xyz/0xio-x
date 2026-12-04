@@ -1,62 +1,6 @@
 import SwiftUI
 import XKit
 
-struct SpotForm: View {
-    let symbol: String
-    let initial: SpotSide
-    let review: (MoneyAction) -> Void
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var side: SpotSide = .buy
-    @State private var amt = ""
-    @State private var mode = "spot"
-
-    var body: some View {
-        let q = model.quotes, a = model.catalog?.asset(symbol)
-        let v = AmountInput.value(amt)
-        let action = MoneyAction.spot(symbol: symbol, side: side, usd: v)
-        let check = q?.check(action) ?? .unsupported
-        let qty = q?.spotQuantity(symbol: symbol, usd: v) ?? 0
-        MoneyForm(amount: Format.typedAmount(amt, prefix: "$"), amountEmpty: amt.isEmpty, infoRows: 2, button: buttonTitle(check), enabled: check == .ok,
-                  key: { amt = AmountInput.press($0, to: amt, maxDecimals: 2) }, go: { review(action) }) {
-            HStack(spacing: 10) {
-                CoinIcon(symbol: symbol, size: 36)
-                Text(symbol).font(.x(21, .heavy)).lineLimit(1)
-                if model.practice { PracticeMark(size: 16) }
-                Spacer(minLength: 4)
-                Seg(items: [("perp", "Perp"), ("spot", "Spot")], selection: $mode, height: 40).frame(width: 150)
-            }
-        } slot1: {
-            Seg(items: [(SpotSide.buy, "Buy"), (SpotSide.sell, "Sell")], selection: $side, height: 44, pill: { $0 == .buy ? X.upDot : X.downDot })
-        } sub: {
-            SubLine(text: side == .buy ? "Available " + Format.usd(model.portfolio.cash) + " USDC" : "You hold " + Format.quantity(model.portfolio.holdings[symbol] ?? 0, digits: a?.quantityDigits ?? 4) + " " + symbol) {
-                if side == .buy { amt = AmountInput.floor(model.portfolio.cash, decimals: 2) } else { amt = AmountInput.floor((model.portfolio.holdings[symbol] ?? 0) * model.prices[symbol], decimals: 2) }
-            }
-        } slot2: {
-            PillRow(label: "You hold", value: (model.portfolio.holdings[symbol] ?? 0) > 0 ? Format.quantity(model.portfolio.holdings[symbol] ?? 0, digits: a?.quantityDigits ?? 4) + " " + symbol : "None")
-        } info: { h in
-            VStack(spacing: 0) {
-                InfoRow(label: side == .buy ? "You get" : "You sell", value: Format.quantity(qty, digits: a?.quantityDigits ?? 4) + " " + symbol, height: h)
-                InfoRow(label: "Fee", value: Format.usd(v * (model.catalog?.fees.spot ?? 0)), height: h)
-            }
-        }
-        .onAppear { side = initial }
-        .onChange(of: mode) { _, m in
-            if m == "perp" {
-                dismiss()
-                if !model.pushes.contains(.perp(symbol)) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.openPerp(symbol) } }
-            }
-        }
-    }
-
-    func buttonTitle(_ c: Check) -> String {
-        switch c {
-        case .ok, .empty: side == .buy ? "Review buy" : "Review sell"
-        default: CheckText.of(c)
-        }
-    }
-}
-
 struct CashOutForm: View {
     let review: (MoneyAction) -> Void
     @Environment(AppModel.self) private var model
@@ -75,11 +19,11 @@ struct CashOutForm: View {
                   button: check == .ok || check == .empty ? "Review" : CheckText.of(check), enabled: check == .ok && !method.isEmpty,
                   key: { amt = AmountInput.press($0, to: amt, maxDecimals: 2) }, go: { review(action) }) {
             HStack {
-                Text("Cash out").font(.x(21, .heavy)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Cash out").font(.x(.title)).frame(maxWidth: .infinity, alignment: .leading)
                 Menu {
                     ForEach(model.catalog?.fiat ?? []) { c in Button(c.code + " " + c.name) { code = c.code; method = c.methods.last ?? "" } }
                 } label: {
-                    HStack(spacing: 6) { Text(code).font(.x(16, .bold)); XIcon(name: .expand, size: 12, color: X.ink) }
+                    HStack(spacing: 6) { Text(code).font(.x(.body)); XIcon(name: .expand, size: 12, color: X.ink) }
                         .foregroundStyle(X.ink).padding(.leading, 16).padding(.trailing, 12).frame(height: 40)
                         .background(RaisedShape(radius: 20, small: true))
                 }
@@ -89,7 +33,7 @@ struct CashOutForm: View {
         } sub: {
             SubLine(text: "You get " + (f.map { Format.fiat($0, got) } ?? ""))
         } slot2: {
-            Seg(items: (f?.methods ?? []).filter { $0 != "Apple Pay" }.map { ($0, $0) }, selection: $method, height: 44, font: .x(14, .bold))
+            Seg(items: (f?.methods ?? []).filter { $0 != "Apple Pay" }.map { ($0, $0) }, selection: $method, height: 44, font: .x(.value, .semibold))
         } info: { h in
             VStack(spacing: 0) {
                 InfoRow(label: "Rate", value: f.map(Format.fiatRate) ?? "", height: h)
@@ -121,9 +65,9 @@ struct CashForm: View {
                       button: "Review", enabled: v > 0 && !method.isEmpty,
                       key: { amt = AmountInput.press($0, to: amt, maxDecimals: f?.digits ?? 2) }, go: { review(action) }) {
                 HStack {
-                    Text("Add cash").font(.x(21, .heavy)).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Add cash").font(.x(.title)).frame(maxWidth: .infinity, alignment: .leading)
                     Button { withAnimation(X.easeOut) { picking.toggle() } } label: {
-                        HStack(spacing: 6) { Text(code).font(.x(16, .bold)); Image(systemName: "chevron.down").font(.x(12, .bold)) }
+                        HStack(spacing: 6) { Text(code).font(.x(.body)); Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)) }
                             .foregroundStyle(X.ink).padding(.leading, 16).padding(.trailing, 12).frame(height: 40).background(RaisedShape(radius: 20, small: true))
                     }
                     .pressable()
@@ -131,19 +75,19 @@ struct CashForm: View {
             } slot1: {
                 HStack(spacing: 6) {
                     ForEach(f?.quick ?? [], id: \.self) { qv in
-                        ChipButton(title: Format.fiat(f!, qv), height: 44, font: .x(15, .bold)) { amt = AmountInput.floor(qv, decimals: f?.digits ?? 2) }
+                        ChipButton(title: Format.fiat(f!, qv), height: 28, font: .x(.value, .semibold)) { amt = AmountInput.floor(qv, decimals: f?.digits ?? 2) }
                     }
                 }
             } sub: {
                 SubLine(text: "You get " + Format.group(got, digits: 2) + " USDC")
             } slot2: {
-                Seg(items: (f?.methods ?? []).map { ($0, $0) }, selection: $method, height: 44, font: .x(14, .bold))
+                Seg(items: (f?.methods ?? []).map { ($0, $0) }, selection: $method, height: 44, font: .x(.value, .semibold))
             } info: { h in
                 VStack(spacing: 0) {
                     InfoRow(label: "Rate", value: f.map(Format.fiatRate) ?? "", height: h)
                     InfoRow(label: "Fee", value: f.map { Format.fiat($0, fee) } ?? "", height: h)
                     if AppConfig.privacyEnabled {
-                        Toggle(isOn: $toPrivate) { Text("Land as private").font(.x(15, .semibold)).foregroundStyle(X.muted) }
+                        Toggle(isOn: $toPrivate) { Text("Land as private").font(.x(.body, .medium)).foregroundStyle(X.muted) }
                             .tint(X.accent)
                             .frame(height: h)
                     }
@@ -157,12 +101,12 @@ struct CashForm: View {
                             withAnimation(X.easeOut) { picking = false }
                         } label: {
                             HStack(spacing: 8) {
-                                Text(c.code).font(.x(16, .bold)).frame(width: 52, alignment: .leading)
-                                Text(c.name).font(.x(16)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(c.symbol.trimmingCharacters(in: .whitespaces)).font(.x(15, .bold)).foregroundStyle(c.code == code ? X.paper : X.muted)
+                                Text(c.code).font(.x(.body)).frame(width: 52, alignment: .leading)
+                                Text(c.name).font(.x(.body, .regular)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(c.symbol.trimmingCharacters(in: .whitespaces)).font(.x(.body)).foregroundStyle(c.code == code ? X.paper : X.muted)
                             }
                             .foregroundStyle(c.code == code ? X.paper : X.ink)
-                            .padding(.horizontal, 12).frame(height: 50)
+                            .padding(.horizontal, 12).frame(height: 44)
                             .background(c.code == code ? X.ink : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
@@ -208,7 +152,7 @@ struct ShieldForm: View {
         } slot1: {
             HStack(spacing: 6) {
                 ForEach(c?.privateAssets ?? [], id: \.self) { s in
-                    ChipButton(title: s, on: s == symbol, height: 44, font: .x(15, .bold)) { symbol = s; amt = "" }
+                    ChipButton(title: s, on: s == symbol, height: 28, font: .x(.value, .semibold)) { symbol = s; amt = "" }
                 }
             }
         } sub: {
@@ -219,12 +163,12 @@ struct ShieldForm: View {
                     ForEach(Array(recips.enumerated()), id: \.offset) { i, rc in
                         Button { withAnimation(X.easeOut) { to = i } } label: {
                             HStack {
-                                Text(rc.name).font(.x(16, .bold)).lineLimit(1).truncationMode(.middle)
+                                Text(rc.name).font(.x(.body)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Text(rc.hasPrivateBalance ? "Private" : "Public only").font(.x(13, .heavy)).foregroundStyle(i == to ? X.paper : (rc.hasPrivateBalance ? X.accent : X.ink))
+                                Text(rc.hasPrivateBalance ? "Private" : "Public only").font(.x(.value, .semibold)).foregroundStyle(i == to ? X.paper : (rc.hasPrivateBalance ? X.accent : X.ink))
                             }
                             .foregroundStyle(i == to ? X.paper : X.ink)
-                            .padding(.horizontal, 16).frame(height: 52)
+                            .padding(.horizontal, 16).frame(height: 44)
                             .background { if i == to { InkShape(radius: 18) } else { RaisedShape(radius: 18, small: true) } }
                         }
                         .buttonStyle(.plain)

@@ -11,7 +11,7 @@ struct TradeAlerts: View {
                 level(.healthWarn, l, on: l.lend)
                 level(.healthCritical, l, on: l.lend)
                 Toggle(isOn: Binding(get: { l.rate }, set: { v in withAnimation(X.fade) { model.liveCenter.update { $0.rate = v } } })) {
-                    Text("Earn rate changes").font(.x(15)).foregroundStyle(X.muted).lineLimit(1)
+                    Text("Earn rate changes").font(.x(.body, .regular)).foregroundStyle(X.muted).lineLimit(1)
                 }
                 .tint(X.accent)
                 .frame(height: 32)
@@ -35,7 +35,7 @@ struct TradeAlerts: View {
     func card<C: View>(on: Bool, title: String, set: @escaping (Bool) -> Void, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: Binding(get: { on }, set: { v in withAnimation(X.fade) { set(v) } })) {
-                Text(title).font(.x(17, .bold))
+                Text(title).font(.x(.title))
             }
             .tint(X.accent)
             .frame(minHeight: 31)
@@ -48,7 +48,7 @@ struct TradeAlerts: View {
 
     func level(_ k: LiveLevel, _ l: LiveLevels, on: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(k.name).font(.x(15)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
+            Text(k.name).font(.x(.body, .regular)).foregroundStyle(X.muted).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 4)
             StepPick(value: l.label(k), step: { d in model.liveCenter.update { $0.step(k, d) } }, by: 1, width: 84)
                 .fixedSize()

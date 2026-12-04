@@ -157,6 +157,7 @@ public enum VelocityIntent: Sendable, Equatable {
     case protect(market: UInt16, trigger: UInt64, takeProfit: Bool)
     case cancel(order: UInt32)
     case cancelAll(market: UInt16)
+    case edit(order: UInt32, base: UInt64, price: UInt64)
     case deposit(UInt64)
     case withdraw(UInt64?)
 }
@@ -165,7 +166,7 @@ public extension VelocityIntent {
     var market: UInt16? {
         switch self {
         case let .open(m, _, _, _, _, _, _, _), let .close(m, _, _), let .protect(m, _, _), let .cancelAll(m): m
-        case .cancel, .deposit, .withdraw: nil
+        case .cancel, .edit, .deposit, .withdraw: nil
         }
     }
 
@@ -185,7 +186,7 @@ public extension VelocityIntent {
     }
 }
 
-public enum VelocityKind: String, Sendable, Equatable { case open, close, deposit, withdraw, protect, cancel }
+public enum VelocityKind: String, Sendable, Equatable { case open, close, deposit, withdraw, protect, cancel, edit }
 
 public enum VelocityBuildError: Error, Equatable { case unavailable, closed, tooSmall, noPosition, notEnoughUSDT, notEnoughSOL, nothingToWithdraw, overMargin, depositsPaused, withdrawalsPaused, noOrder, wrongSide }
 
@@ -220,6 +221,7 @@ public struct VelocityReview: Sendable, Equatable {
     public var triggerPrice: Int64?
     public var takeProfit = false
     public var cancels: [UInt32] = []
+    public var edit: OrderEdit?
     public var expiryFee: UInt64 = 0
     public let network: String
     public let program: String
@@ -416,6 +418,30 @@ public struct VelocityTrade: Sendable, Equatable {
                                     builderSkipped: false, approvesBuilder: nil, createsAccount: false, rent: 0, liquidation: nil, pnl: nil, network: network, program: VelocityProgram.id.base58)
             review.cancels = [id]
             review.triggerPrice = o.triggerPrice > 0 ? Int64(clamping: o.triggerPrice) : nil
+        case let .edit(id, newBase, newPrice):
+            guard let u = a.user, let o = u.orders.first(where: { $0.id == id }), let m = book.perp[o.market], let kind = VelocityEdit.kind(o) else { throw VelocityBuildError.noOrder }
+            guard m.tradable || (o.reduceOnly && m.closable) else { throw VelocityBuildError.closed }
+            let trigger = o.kind == .triggerMarket || o.kind == .triggerLimit
+            let step = Int64(clamping: max(1, m.stepSize))
+            let base = Int64(clamping: newBase) / step * step
+            guard base > 0, UInt64(base) >= m.minOrderSize else { throw VelocityBuildError.tooSmall }
+            let price = tick(Int64(clamping: newPrice), m.tickSize, up: !trigger && o.direction == .short)
+            guard let ctx = VelocityEdit.context(book, user: u, order: o) else { throw VelocityBuildError.unavailable }
+            let edit = OrderEdit(kind: kind, oldPrice: Double(trigger ? o.triggerPrice : o.price) / 1e6, oldSize: Double(o.base - o.filled) / 1e9,
+                                 price: Double(price) / 1e6, size: Double(base) / 1e9, inPlace: true)
+            if let problem = OrderEdit.check(kind: kind, oldPrice: edit.oldPrice, oldSize: edit.oldSize, price: edit.price, size: edit.size, ctx) { throw problem }
+            guard let rem = remaining(book, user: u, readablePerp: [o.market]),
+                  let ix = VelocityProgram.modify(authority: payer, order: id, base: UInt64(base), price: trigger ? nil : UInt64(price), trigger: trigger ? UInt64(price) : nil, remaining: rem)
+            else { throw VelocityBuildError.unavailable }
+            ixs.append(ix)
+            guard a.sol >= PredictCosts.signatureFee else { throw VelocityBuildError.notEnoughSOL }
+            review = VelocityReview(kind: .edit, market: m.name, marketIndex: o.market, side: o.direction.side, base: UInt64(base), notional: VMath.value(base: base, price: price), leverage: nil,
+                                    estimatedPrice: 0, limitPrice: trigger ? 0 : price, slippageBps: 0, reduceOnly: o.reduceOnly, deposit: 0, withdraw: nil, exchangeFee: 0, builderFee: 0,
+                                    builderTenthBps: 0, builderSkipped: false, approvesBuilder: nil, createsAccount: false, rent: 0, liquidation: nil, pnl: nil,
+                                    network: network, program: VelocityProgram.id.base58)
+            review.triggerPrice = trigger ? price : nil
+            review.takeProfit = kind == .takeProfit
+            review.edit = edit
         case let .cancelAll(index):
             guard let u = a.user, let m = book.perp[index] else { throw VelocityBuildError.noOrder }
             let ids = u.orders.filter { $0.market == index }.map(\.id)
@@ -604,5 +630,25 @@ public extension VelocityBook {
                                       marginRatio: risk.totalCollateral > 0 ? Double(risk.marginRequirement) / Double(risk.totalCollateral) : 9.99)
             return (position, quote)
         }
+    }
+}
+
+public enum VelocityEdit {
+    public static func kind(_ o: VelocityOpenOrder) -> OrderEditKind? {
+        switch o.kind {
+        case .triggerMarket, .triggerLimit: o.takesProfit ? .takeProfit : .stopLoss
+        case .limit: o.direction == .long ? .limitBuy : .limitSell
+        default: nil
+        }
+    }
+
+    public static func context(_ book: VelocityBook, user u: VelocityUser, order o: VelocityOpenOrder) -> OrderEdit.Context? {
+        guard let m = book.perp[o.market], let mark = book.mark(m) else { return nil }
+        let p = u.position(o.market).flatMap { $0.base == 0 ? nil : $0 }
+        let custom = max(UInt32(p?.maxMarginRatio ?? 0), u.maxMarginRatio)
+        let ratio = Double(VMath.marginRatio(m, base: VMath.base, maintenance: false, custom: custom)) / Double(VMath.margin)
+        let free = o.reduceOnly ? Double.infinity : book.collateral(u, maintenance: false).map { Double($0.free) / 1e6 }
+        return OrderEdit.Context(mark: Double(mark) / 1e6, long: p.map { $0.base > 0 }, position: p.map { Double(abs($0.base)) / 1e9 },
+                                 liquidation: p != nil ? book.liquidationPrice(u, market: o.market).map { Double($0) / 1e6 } : nil, freeMargin: free, marginRatio: ratio)
     }
 }

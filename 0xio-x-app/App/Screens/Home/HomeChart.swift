@@ -23,13 +23,13 @@ struct HomeTotal: View {
         VStack(alignment: .leading, spacing: 0) {
             if compact {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Rolling(text: Format.usd(shown), font: .x(28, .heavy)).tracking(-0.6).minimumScaleFactor(0.6)
+                    Rolling(text: Format.usd(shown), font: .x(.display)).tracking(-0.6).minimumScaleFactor(0.6)
                         .opacity(model.pricesUnavailable ? 0.45 : 1)
                     Spacer(minLength: 0)
                     if model.pricesUnavailable {
-                        Text("Prices unavailable").font(.x(15, .semibold)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+                        Text("Prices unavailable").font(.x(.body, .medium)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
                     } else {
-                        Rolling(text: Format.signedUSD(delta) + suffix, font: .x(15, .semibold), color: delta >= 0 ? X.up : X.down).fixedSize()
+                        Rolling(text: Format.signedUSD(delta) + suffix, font: .x(.body, .medium), color: delta >= 0 ? X.up : X.down).fixedSize()
                     }
                 }
                 .frame(height: 34)
@@ -37,21 +37,21 @@ struct HomeTotal: View {
             } else {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text("Total").font(.x(15, .semibold)).foregroundStyle(X.muted)
+                    Text("Total").font(.x(.body, .medium)).foregroundStyle(X.muted)
                     Spacer(minLength: 8)
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2).fill(X.accent).frame(width: 8, height: 8)
-                        Text("Prices unavailable").font(.x(14, .semibold)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("Prices unavailable").font(.x(.value)).foregroundStyle(X.muted).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .opacity(model.pricesUnavailable ? 1 : 0)
                     .accessibilityHidden(!model.pricesUnavailable)
                 }
                 .frame(height: 20)
-                Rolling(text: Format.usd(shown), font: .x(44, .heavy)).tracking(-1.4).frame(height: 52).minimumScaleFactor(0.6)
+                Rolling(text: Format.usd(shown), font: .x(.display)).tracking(-0.6).frame(height: 34).minimumScaleFactor(0.6)
                     .opacity(model.pricesUnavailable ? 0.45 : 1)
                 HStack(spacing: 0) {
-                    Rolling(text: Format.signedUSD(delta), font: .x(16, .bold), color: delta >= 0 ? X.up : X.down)
-                    Text(suffix).font(.x(16, .bold)).foregroundStyle(delta >= 0 ? X.up : X.down).lineLimit(1).minimumScaleFactor(0.8)
+                    Rolling(text: Format.signedUSD(delta), font: .x(.body), color: delta >= 0 ? X.up : X.down)
+                    Text(suffix).font(.x(.body)).foregroundStyle(delta >= 0 ? X.up : X.down).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .opacity(model.pricesUnavailable ? 0.45 : 1)
             }
@@ -75,7 +75,7 @@ struct HomeTotal: View {
             .accessibilityElement()
             .accessibilityLabel("Total chart")
             .accessibilityValue(Format.usd(shown))
-            PSeg(items: HistoryRange.allCases.map { ($0, $0.label) }, selection: $range, height: 30, font: .x(14, .semibold))
+            PSeg(items: HistoryRange.allCases.map { ($0, $0.label) }, selection: $range, font: .x(.value))
                 .padding(.top, 12)
                 .opacity(empty ? 0.5 : 1)
                 .allowsHitTesting(!empty)

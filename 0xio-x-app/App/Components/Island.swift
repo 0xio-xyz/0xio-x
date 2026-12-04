@@ -69,8 +69,8 @@ struct IslandOverlay: View {
                         } else {
                             AppTile(size: 28, radius: 7)
                         }
-                        Text(a.event.title).font(.x(15, .bold)).foregroundStyle(X.paper).lineLimit(1).multilineTextAlignment(.center).frame(maxWidth: .infinity, alignment: .center)
-                        Text(a.event.islandValue).font(.x(15, .bold)).foregroundStyle(X.islandValue).monospacedDigit().fixedSize()
+                        Text(a.event.title).font(.x(.body)).foregroundStyle(X.paper).lineLimit(1).multilineTextAlignment(.center).frame(maxWidth: .infinity, alignment: .center)
+                        Text(a.event.islandValue).font(.x(.body)).foregroundStyle(X.islandValue).monospacedDigit().fixedSize()
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 52)

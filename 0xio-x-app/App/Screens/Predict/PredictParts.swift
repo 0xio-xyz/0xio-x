@@ -11,8 +11,8 @@ extension X {
 }
 
 extension Font {
-    static func serif(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font { .system(size: size, weight: weight, design: .serif) }
-    static func mono(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font { .system(size: size, weight: weight, design: .monospaced) }
+    static func serif(_ type: XType, _ weight: Font.Weight = .bold) -> Font { .system(size: type.rawValue, weight: weight, design: .serif) }
+    static func mono(_ type: XType, _ weight: Font.Weight = .semibold) -> Font { .system(size: type.rawValue, weight: weight, design: .monospaced) }
 }
 
 enum PredictFormat {
@@ -175,7 +175,7 @@ struct SideTag: View {
     let side: Outcome
     var big = false
     var body: some View {
-        Text(side.label).font(.x(big ? 20 : 12, .heavy)).tracking(big ? 0 : 0.36)
+        Text(side.label).font((big ? .x(.title) : .x(.caption, .semibold))).tracking(big ? 0 : 0.36)
             .foregroundStyle(side == .yes ? X.up : X.down)
             .padding(.horizontal, 8).frame(minWidth: big ? 72 : 40).frame(height: big ? 40 : 24)
             .background(RoundedRectangle(cornerRadius: big ? 12 : 8, style: .continuous).fill(side == .yes ? X.yesTint : X.noTint))
@@ -190,8 +190,8 @@ struct Stat: View {
     var dark = false
     var body: some View {
         HStack(spacing: 6) {
-            Text(label).font(.x(13, .semibold)).foregroundStyle(dark ? X.inkMuted : X.muted)
-            Text(value).font(mono ? .mono(12, .bold) : .x(13, .bold)).foregroundStyle(dark ? X.paper : X.ink)
+            Text(label).font(.x(.value)).foregroundStyle(dark ? X.inkMuted : X.muted)
+            Text(value).font(mono ? .mono(.caption, .semibold) : .x(.value, .semibold)).foregroundStyle(dark ? X.paper : X.ink)
         }
         .lineLimit(1).fixedSize()
     }
@@ -214,13 +214,13 @@ struct PredictWhen: View {
         case .live:
             if dark && left < 172_800 {
                 HStack(spacing: 5) { ClockGlyph(color: X.paper); Text(PredictFormat.clock(left)).monospacedDigit() }
-                    .font(.x(onCover ? 13 : 15, .bold)).foregroundStyle(X.paper).fixedSize()
+                    .font(.x(onCover ? .value : .body, .semibold)).foregroundStyle(X.paper).fixedSize()
             } else {
                 HStack(spacing: 4) { ClockGlyph(color: onCover ? X.paper : X.accent); Text(PredictFormat.left(left)).monospacedDigit() }
-                    .font(.x(13, .bold)).foregroundStyle(onCover ? X.paper : X.accent).fixedSize()
+                    .font(.x(.value, .semibold)).foregroundStyle(onCover ? X.paper : X.accent).fixedSize()
             }
-        case .awaiting: Text("Waiting").font(.x(13, .bold)).foregroundStyle(onCover ? X.paper : dark ? X.inkMuted : X.muted).fixedSize()
-        case .settled: Text(PredictFormat.day(market.endTS)).font(.x(13, .bold)).foregroundStyle(onCover ? X.paper : dark ? X.inkMuted : X.muted).fixedSize()
+        case .awaiting: Text("Waiting").font(.x(.value, .semibold)).foregroundStyle(onCover ? X.paper : dark ? X.inkMuted : X.muted).fixedSize()
+        case .settled: Text(PredictFormat.day(market.endTS)).font(.x(.value, .semibold)).foregroundStyle(onCover ? X.paper : dark ? X.inkMuted : X.muted).fixedSize()
         }
     }
 }
@@ -266,7 +266,7 @@ struct YesNoKeys: View {
                 Spacer(minLength: 0)
                 Text(PredictFormat.cents(p)).monospacedDigit().contentTransition(.numericText())
             }
-            .font(.x(15, .heavy)).lineLimit(1)
+            .font(.x(.body)).lineLimit(1)
             .foregroundStyle(dark ? X.paper : o == .yes ? X.up : X.down)
             .padding(.horizontal, 14).frame(maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(dark ? (o == .yes ? X.up : X.down) : o == .yes ? X.yesTint : X.noTint))
@@ -296,8 +296,8 @@ struct CardFoot: View {
 
     func pair(_ k: String, _ v: String) -> some View {
         HStack(spacing: 6) {
-            Text(k).font(.x(13, .semibold)).foregroundStyle(dark ? X.inkMuted : X.muted)
-            Text(v).font(.x(13, .bold)).foregroundStyle(dark ? X.paper : X.ink).monospacedDigit()
+            Text(k).font(.x(.value)).foregroundStyle(dark ? X.inkMuted : X.muted)
+            Text(v).font(.x(.value, .semibold)).foregroundStyle(dark ? X.paper : X.ink).monospacedDigit()
         }
         .lineLimit(1)
     }
@@ -330,7 +330,7 @@ struct BalanceChips: View {
     func chip(_ s: String, _ v: String?) -> some View {
         HStack(spacing: 6) {
             TokenDot(symbol: s)
-            Text(v ?? "0.00").font(.x(13, .bold)).monospacedDigit().lineLimit(1).fixedSize().opacity(v == nil ? 0 : 1)
+            Text(v ?? "0.00").font(.x(.value, .semibold)).monospacedDigit().lineLimit(1).fixedSize().opacity(v == nil ? 0 : 1)
         }
         .padding(.leading, 4).padding(.trailing, 10).frame(height: 30)
         .background(Capsule().fill(X.card))
@@ -344,9 +344,9 @@ struct KVRow<V: View>: View {
     @ViewBuilder let value: () -> V
     var body: some View {
         HStack(spacing: 12) {
-            Text(label).font(.x(15)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
+            Text(label).font(.x(.body, .regular)).foregroundStyle(X.muted).lineLimit(1).fixedSize()
             Spacer(minLength: 8)
-            value().font(.x(15, .semibold)).lineLimit(1).truncationMode(.middle).multilineTextAlignment(.trailing)
+            value().font(.x(.body, .medium)).lineLimit(1).truncationMode(.middle).multilineTextAlignment(.trailing)
         }
         .frame(minHeight: 44)
     }
@@ -355,7 +355,7 @@ struct KVRow<V: View>: View {
 extension KVRow where V == Text {
     init(_ label: String, _ value: String, color: Color = X.ink, mono: Bool = false) {
         self.label = label
-        self.value = { Text(value).font(mono ? .system(size: 13, design: .monospaced) : .x(15, .semibold)).foregroundStyle(color) }
+        self.value = { Text(value).font(mono ? .mono(.value, .regular) : .x(.body, .medium)).foregroundStyle(color) }
     }
 }
 
@@ -375,8 +375,8 @@ struct InkKey: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.x(17, .bold)).foregroundStyle(enabled ? X.paper : X.offKey).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity).frame(height: 52)
+            Text(title).font(.x(.body)).foregroundStyle(enabled ? X.paper : X.offKey).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity).frame(height: 44)
                 .background {
                     if !enabled { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(X.card) }
                     else if let fill { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fill) }
@@ -394,7 +394,7 @@ struct SoftKey: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.x(15, .bold)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(.x(.body)).foregroundStyle(X.ink).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(X.card))
                 .contentShape(Rectangle())

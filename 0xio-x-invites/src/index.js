@@ -1,6 +1,7 @@
 import { generateCode, normalizeCode, isCode, formatCode } from './codes.js';
 import { verifyPrivyToken, jwksCache } from './jwt.js';
 import { limiter } from './limits.js';
+import pkg from '../package.json' with { type: 'json' };
 
 export const ROOT = 'root';
 export const CODES_PER_USER = 3;
@@ -190,7 +191,7 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
   async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (path === '/health') return request.method === 'GET' || request.method === 'HEAD' ? reply({ status: 'ok' }) : reply({ status: 'method_not_allowed' }, 405, { allow: 'GET' });
+    if (path === '/health') return request.method === 'GET' || request.method === 'HEAD' ? reply({ status: 'ok', version: pkg.version }) : reply({ status: 'method_not_allowed' }, 405, { allow: 'GET' });
     const routes = { '/v1/redeem': 'POST', '/v1/check': 'POST', '/v1/me': 'GET', '/admin/root-codes': 'POST', '/admin/revoke': 'POST', '/admin/stats': 'GET' };
     if (path === '/v1/profile') return reply({ status: 'gone' }, 410);
     if (!routes[path]) return reply({ status: 'not_found' }, 404);

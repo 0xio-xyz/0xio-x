@@ -1,4 +1,5 @@
 import { assetMap, isMint, pickVariant, PERPS } from './assets.js';
+import pkg from '../package.json' with { type: 'json' };
 import { makeStore } from './edge/cache.js';
 import { makeLogos } from './sources/logo.js';
 import * as crowd from './feeds/crowding.js';
@@ -539,6 +540,7 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
     const status = lastServed === 'cache' || t.rate_limited_streak > 0 ? 'degraded' : 'ok';
     return json({
       status,
+      version: pkg.version,
       upstream: lastServed ?? (tokens.usable() ? 'tokens' : pro.usable ? 'pro' : 'free'),
       tokens: t,
       pro_key: {

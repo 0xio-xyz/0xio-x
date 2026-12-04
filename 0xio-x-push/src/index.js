@@ -2,6 +2,7 @@ import { deadToken, makeApns } from './apns.js';
 import * as d from './decide.js';
 import { jwksCache, verifyPrivyToken } from './jwt.js';
 import * as live from './live.js';
+import pkg from '../package.json' with { type: 'json' };
 import { LEVERAGES, SIDES } from './odds.js';
 
 const MAX_BODY = 8192;
@@ -251,7 +252,7 @@ export function createApp({ now = () => Math.floor(Date.now() / 1000), keysFor =
   async function handle(request, env) {
     const url = new URL(request.url);
     const t = now();
-    if (url.pathname === '/health') return reply({ status: 'ok', apns: /^[A-Z0-9]{10}$/.test(env.APNS_KEY_ID ?? '') && !!env.APNS_KEY_P8, time: t });
+    if (url.pathname === '/health') return reply({ status: 'ok', version: pkg.version, apns: /^[A-Z0-9]{10}$/.test(env.APNS_KEY_ID ?? '') && !!env.APNS_KEY_P8, time: t });
     const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
     if (env.IP_LIMIT) {
       try {

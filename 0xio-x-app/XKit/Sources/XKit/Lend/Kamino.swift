@@ -209,12 +209,16 @@ public struct KaminoReserve: Sendable, Equatable, Identifiable {
 
     public static let pinned = ["SOL", "USDC"]
 
+    // The same asset in several markets sits together, ranked by its best rate.
     public static func listOrder(_ reserves: [KaminoReserve]) -> [KaminoReserve] {
         let rank = { (r: KaminoReserve) in pinned.firstIndex(of: r.name.uppercased()) ?? pinned.count }
+        let best = reserves.reduce(into: [String: Double]()) { $0[$1.name] = max($0[$1.name] ?? -.infinity, $1.supplyAPY) }
         return reserves.sorted { a, b in
             if rank(a) != rank(b) { return rank(a) < rank(b) }
+            if a.name != b.name, best[a.name] != best[b.name] { return best[a.name]! > best[b.name]! }
+            if a.name != b.name { return a.name < b.name }
             if a.supplyAPY != b.supplyAPY { return a.supplyAPY > b.supplyAPY }
-            return a.name < b.name
+            return a.market.base58 < b.market.base58
         }
     }
     public var depositRoom: Double { max(0, Double(depositLimit) - totalSupply) }
@@ -329,11 +333,20 @@ public struct KaminoPosition: Sendable, Equatable {
     public let allowed: Double
     public let unhealthy: Double
     public let debt: Double
+    public let lowest: Double?
 
     public static let empty = KaminoPosition(deposits: [], borrows: [], allowed: 0, unhealthy: 0, debt: 0)
 
-    public init(deposits: [KaminoHolding], borrows: [KaminoHolding], allowed: Double, unhealthy: Double, debt: Double) {
-        self.deposits = deposits; self.borrows = borrows; self.allowed = allowed; self.unhealthy = unhealthy; self.debt = debt
+    public init(deposits: [KaminoHolding], borrows: [KaminoHolding], allowed: Double, unhealthy: Double, debt: Double, lowest: Double? = nil) {
+        self.deposits = deposits; self.borrows = borrows; self.allowed = allowed; self.unhealthy = unhealthy; self.debt = debt; self.lowest = lowest
+    }
+
+    // Totals add up across markets; health is the weakest market's, since each obligation is liquidated on its own.
+    public static func combined(_ parts: [KaminoPosition]) -> KaminoPosition {
+        if parts.count == 1 { return parts[0] }
+        let sum = { (f: (KaminoPosition) -> Double) in parts.reduce(0) { $0 + f($1) } }
+        return KaminoPosition(deposits: parts.flatMap(\.deposits), borrows: parts.flatMap(\.borrows), allowed: sum(\.allowed), unhealthy: sum(\.unhealthy), debt: sum(\.debt),
+                              lowest: parts.compactMap(\.health).min())
     }
 
     public init(_ o: KaminoObligation?, reserves: [PublicKey: KaminoReserve], prices: [PublicKey: Double]) {
@@ -359,7 +372,7 @@ public struct KaminoPosition: Sendable, Equatable {
     public var isEmpty: Bool { deposits.isEmpty && borrows.isEmpty }
     public var deposited: Double { deposits.reduce(0) { $0 + $1.value } }
     public var borrowed: Double { borrows.reduce(0) { $0 + $1.value } }
-    public var health: Double? { debt > 1e-12 ? unhealthy / debt : nil }
+    public var health: Double? { lowest ?? (debt > 1e-12 ? unhealthy / debt : nil) }
     public var used: Double { allowed > 0 ? min(1, debt / allowed) : debt > 0 ? 1 : 0 }
     public func deposit(_ r: PublicKey) -> Double { deposits.first { $0.reserve == r }?.amount ?? 0 }
     public func borrow(_ r: PublicKey) -> Double { borrows.first { $0.reserve == r }?.amount ?? 0 }

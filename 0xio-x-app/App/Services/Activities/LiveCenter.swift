@@ -150,7 +150,7 @@ final class LiveCenter {
         let lend = m.lend, p = lend.position, reserves = lend.byAddress
         switch watch.health.check(p.health, levels, now: t) {
         case .dropping(let h)?:
-            let mover = p.borrows.max { $0.value < $1.value }.flatMap { reserves[$0.reserve]?.name }
+            let mover = lend.weakest.borrows.max { $0.value < $1.value }.flatMap { reserves[$0.reserve]?.name }
             events.append(.lendWarn(health: h, warn: levels.warn, mover: mover, move: mover.map { m.feed?.change($0) ?? 0 }))
         case .critical(let h)?:
             let l = lendLiq(m)
@@ -226,7 +226,7 @@ final class LiveCenter {
     }
 
     func lendLiq(_ m: AppModel) -> LendLiq? {
-        let p = m.lend.position
+        let p = m.lend.weakest
         guard let b = p.borrows.max(by: { $0.value < $1.value }), let r = m.lend.byAddress[b.reserve] else { return nil }
         let now = m.lend.price(r)
         guard let px = LendLive.liquidationPrice(unhealthy: p.unhealthy, debt: p.debt, borrowValue: b.value, borrowAmount: b.amount, factor: r.borrowFactor), now > 0 else { return nil }
@@ -385,9 +385,10 @@ final class LiveCenter {
             case .notConfirmed: .confirming
             }
             let res = m.lend.reserve(j.reserve), borrowing = j.side == .borrow || j.side == .repay
-            let after = res.map { p.after(j.side, $0, amount: j.amount, price: m.lend.price($0)).health } ?? nil
+            let mp = res.map(m.lend.position) ?? p
+            let after = res.map { mp.after(j.side, $0, amount: j.amount, price: m.lend.price($0)).health } ?? nil
             let st = LendLiveState(job: true, verb: j.side.rawValue.capitalized, amount: j.amount, symbol: j.symbol, step: step, rateLabel: borrowing ? "Borrow APY" : "Earn APY",
-                                   rate: (borrowing ? res?.borrowAPY : res?.supplyAPY) ?? 0, healthAfter: step == .confirmed ? p.health : after, health: p.health,
+                                   rate: (borrowing ? res?.borrowAPY : res?.supplyAPY) ?? 0, healthAfter: step == .confirmed ? mp.health : after, health: mp.health,
                                    netAPY: p.netAPY(r), liq: lendLiq(m), low: levels.healthLow, amounts: amounts, asOf: t)
             let id = "lend:" + (j.signature ?? j.reserve + ":" + j.side.rawValue)
             let done = step == .confirmed || step == .failed || j.state == .notConfirmed

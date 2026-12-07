@@ -45,8 +45,8 @@ struct HomeLendRow: Identifiable, Equatable {
 extension AppModel {
     var homeLendRows: [HomeLendRow] {
         let p = lend.position, r = lend.byAddress
-        let b = p.borrows.sorted { $0.value > $1.value }.compactMap { h in r[h.reserve].map { HomeLendRow(reserve: h.reserve.base58, symbol: $0.name, amount: LendFmt.q(h.amount, $0.name), apy: $0.borrowAPY, value: h.value, borrowed: true) } }
-        let d = p.deposits.sorted { $0.value > $1.value }.compactMap { h in r[h.reserve].map { HomeLendRow(reserve: h.reserve.base58, symbol: $0.name, amount: LendFmt.q(h.amount, $0.name), apy: $0.supplyAPY, value: h.value, borrowed: false) } }
+        let b = p.borrows.sorted { $0.value > $1.value }.compactMap { h in r[h.reserve].map { HomeLendRow(reserve: h.reserve.base58, symbol: $0.name, amount: LendFmt.q(h.amount, lend.label($0)), apy: $0.borrowAPY, value: h.value, borrowed: true) } }
+        let d = p.deposits.sorted { $0.value > $1.value }.compactMap { h in r[h.reserve].map { HomeLendRow(reserve: h.reserve.base58, symbol: $0.name, amount: LendFmt.q(h.amount, lend.label($0)), apy: $0.supplyAPY, value: h.value, borrowed: false) } }
         return b + d
     }
 

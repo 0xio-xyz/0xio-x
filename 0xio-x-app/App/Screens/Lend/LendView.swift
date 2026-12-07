@@ -165,7 +165,7 @@ struct LendPositionsView: View {
                         ForEach(bks, id: \.reserve) { b in
                             let r = rs[b.reserve]
                             Button { model.openLendMarket(b.reserve.base58) } label: {
-                                prow(LendFmt.q(b.amount, r?.name ?? ""), LendFmt.pct(r?.borrowAPY ?? 0), Format.usd(b.value))
+                                prow(LendFmt.q(b.amount, r.map(store.label) ?? ""), LendFmt.pct(r?.borrowAPY ?? 0), Format.usd(b.value))
                                     .foregroundStyle(X.ink).contentShape(Rectangle())
                             }
                             .buttonStyle(RowStyle())
@@ -180,7 +180,7 @@ struct LendPositionsView: View {
                         ForEach(dks, id: \.reserve) { d in
                             let r = rs[d.reserve]
                             Button { model.openLendMarket(d.reserve.base58) } label: {
-                                prow(LendFmt.q(d.amount, r?.name ?? ""), LendFmt.pct(r?.supplyAPY ?? 0), Format.usd(d.value))
+                                prow(LendFmt.q(d.amount, r.map(store.label) ?? ""), LendFmt.pct(r?.supplyAPY ?? 0), Format.usd(d.value))
                                     .foregroundStyle(X.ink).contentShape(Rectangle())
                             }
                             .buttonStyle(RowStyle())
@@ -221,7 +221,7 @@ struct LendMarketView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let store = model.lend, r = store.reserve(symbol), p = store.position
+        let store = model.lend, r = store.reserve(symbol), p = r.map(store.position) ?? .empty
         let price = r.map(store.price) ?? 0, k = r?.name ?? symbol
         let dep = r.map { p.deposit($0.address) } ?? 0, bor = r.map { p.borrow($0.address) } ?? 0
         let fromPositions = model.pushes.count > 1
@@ -231,7 +231,7 @@ struct LendMarketView: View {
                     LendNav(back: fromPositions ? "Positions" : "Lend")
                     HStack(alignment: .center, spacing: 10) {
                         CoinIcon(symbol: k, size: 32)
-                        Text(k).font(.x(.display)).tracking(-0.6).lineLimit(1)
+                        Text(r.map(store.label) ?? k).font(.x(.display)).tracking(-0.6).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 4)
                         Rolling(text: Format.usd(price), font: .x(.title), tick: price).fixedSize()
                     }
@@ -315,7 +315,7 @@ struct LendActionBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let r = reserve, k = r.id, p = model.lend.position
+        let r = reserve, k = r.id, p = model.lend.position(r)
         let owes = p.borrow(r.address) > 1e-12, holds = p.deposit(r.address) > 0
         let other = p.deposits.contains { $0.reserve != r.address && (model.lend.byAddress[$0.reserve]?.canBeCollateral ?? false) }
         let open = !model.lend.blocked

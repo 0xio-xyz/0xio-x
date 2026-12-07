@@ -1,6 +1,6 @@
 # 0xio X prices
 
-A Cloudflare Worker that serves market data to the 0xio X iOS app and its widgets: spot prices, chart history, market tiles, the island feeds (`/v1/odds`, `/v1/flow`, `/v1/crowding`, `/v1/mood`, `/v1/pulse`), token variants, risk grades and token icons. With `MARKET_SOURCE=coingecko` (the default) prices and charts come from CoinGecko; the island feeds always do. The Tokens API supplies token variants, risk grades and icons. Everything is cached at the edge, and the app never holds a key.
+A Cloudflare Worker that serves market data to the 0xio X iOS app and its widgets: spot prices, chart history, market tiles, the island feeds (`/v1/odds`, `/v1/flow`, `/v1/crowding`, `/v1/mood`, `/v1/pulse`), token variants, risk grades and token icons. With `MARKET_SOURCE=coingecko` (the default) prices and charts come from CoinGecko Pro, then Jupiter (prices) and GeckoTerminal (charts), then the CoinGecko public API; the island feeds come from CoinGecko only. The Tokens API supplies token variants, risk grades and icons. Everything is cached at the edge, and the app never holds a key.
 
 Bindings: a KV namespace bound as `LAST_GOOD` and a rate limit binding `IP_LIMIT`.
 
@@ -13,7 +13,7 @@ npm install
 npx wrangler dev
 ```
 
-Secrets: `CG_PRO_API_KEY`, optional `CG_DEMO_API_KEY` and `TOKENS_API_KEY`, in `.dev.vars` locally.
+Secrets: `CG_PRO_API_KEY`, optional `CG_DEMO_API_KEY`, `TOKENS_API_KEY` and `JUPITER_API_KEY`, in `.dev.vars` locally. Without any key prices and charts still load from Jupiter and GeckoTerminal.
 
 The only package is `wrangler`, as a dev dependency. The Worker has no runtime dependencies.
 
@@ -32,14 +32,18 @@ flowchart LR
   Push[Push Worker] -->|service binding| W
   W --> RL[Per IP limit]
   W --> M[Memory and Cache API]
-  M -->|miss| CG[CoinGecko Pro, then public]
+  M -->|miss| Pro[CoinGecko Pro]
+  Pro -->|no key or failed: prices| Jup[Jupiter]
+  Pro -->|no key or failed: charts| GT[GeckoTerminal]
+  Jup -->|failed| Pub[CoinGecko public]
+  GT -->|failed| Pub
   M -->|variants, risk, icons| Tok[Tokens API]
   M -->|all upstreams down| KV[KV last good]
   W --> L[Logo bytes: memory, KV]
   L -->|allow listed URL from Tokens| Img[Tokens logo storage]
 ```
 
-Every read goes through one cache entry per key. A fresh entry is served as is. A miss calls CoinGecko once even when many requests arrive together. The response is validated before it is cached; an invalid or failed response is never cached and never passed through. If the upstream fails, the last good value is served with `stale: true`. With no last good value the client gets `503 {"error":"unavailable"}`.
+Every read goes through one cache entry per key. A fresh entry is served as is. A miss calls the upstream once even when many requests arrive together. The response is validated before it is cached; an invalid or failed response is never cached and never passed through. If the upstream fails, the last good value is served with `stale: true`. With no last good value the client gets `503 {"error":"unavailable"}`.
 
 ## Endpoints
 
@@ -47,8 +51,8 @@ All are `GET`, JSON and CORS open (`*`).
 
 | Path | Returns | Fresh for |
 | --- | --- | --- |
-| `/v1/prices` | price, 24h change in percent, 24h volume, mint, variant, source and `logo` per symbol from CoinGecko `/simple/price`, plus `missing` | 15 s |
-| `/v1/chart/:symbol?range=1d\|1w\|1m\|1y` | `points` as `[ms, close]` and `volumes`, at most 200, from CoinGecko `/coins/{id}/market_chart` (`candles: null`, rolling 24h volumes); with `MARKET_SOURCE` unset, Tokens candles `[ms, open, high, low, close, volume]` (15m, 1H, 4H, 1D) go first | 5, 10, 15, 15 min |
+| `/v1/prices` | price, 24h change in percent, 24h volume, mint, variant, source and `logo` per symbol from CoinGecko `/simple/price`, else Jupiter, plus `missing` | 15 s |
+| `/v1/chart/:symbol?range=1d\|1w\|1m\|1y` | `points` as `[ms, close]` and `volumes`, at most 200, from CoinGecko `/coins/{id}/market_chart` (`candles: null`, rolling 24h volumes), else GeckoTerminal candles `[ms, open, high, low, close, volume]` (15m, 1H, 4H, 1D); with `MARKET_SOURCE` unset, Tokens candles go first | 5, 10, 15, 15 min |
 | `/v1/variants/:symbol` | every issuer variant with label, redeemability tier, liquidity, price, advisory, mint, logo and which one is picked | 30 min |
 | `/v1/risk/:symbol` | grade, score, label, tone, caps and advisory for the picked mint; `grade` is null when unscored | 10 min |
 | `/v1/logo/:mint` | the icon bytes (png, webp or jpeg, at most 256 KB) for a mint of a listed asset, else 404 | 1 day |
@@ -59,9 +63,9 @@ All are `GET`, JSON and CORS open (`*`).
 | `/v1/flow` | Solana money flow: top tokens by 1h net buy (`inflows`), biggest `outflows`, xStocks (`stocks`) and `spikes` (`spike_usd` 25000, 50000, 100000 or 250000, default 50000), with buy, sell and net USD for m5, m15, h1, h6 and h24 | 60 s (pool list 10 min, xStock pools 30 min, xStock mints 1 day) |
 | `/v1/crowding` | per BTC, ETH and SOL: leverage score 0 to 100, `read` (`leverage_long`, `leverage_short` or `spot`), funding, open interest and its 1h and 24h change | 3 min |
 | `/v1/mood` | CoinGecko fear and greed: `current` value and sentiment from `/global`, and `days` (30 daily points from `/global/fear_and_greed_chart`) for the Home mood tile | 5 min (30 days 1 h) |
-| `/health` | status, upstream in use (`pro`, `free` or `cache`), key expiry, cache ages | never cached |
+| `/health` | status, version, upstream in use (`tokens`, `pro`, `jupiter`, `geckoterminal`, `free` or `cache`), `served` (tier behind the last prices and chart), Jupiter and GeckoTerminal budget state, key expiry, cache ages | never cached |
 
-Every payload carries `as_of`, `stale` and `source` (`tokens`, `coingecko-pro`, `coingecko-free` or `cache`), and every price row carries its own `source`. Each market field carries its own `source`, `endpoint`, `as_of` and `stale`.
+Every payload carries `as_of`, `stale` and `source` (`tokens`, `coingecko-pro`, `jupiter`, `geckoterminal`, `coingecko-free` or `cache`), and every price row carries its own `source`. Each market field carries its own `source`, `endpoint`, `as_of` and `stale`.
 
 ## Modules
 
@@ -89,7 +93,15 @@ The Tokens API client (`x-api-key`). 429, 5xx and network errors retry up to 3 t
 
 ### `src/sources/upstream.js`
 
-Calls CoinGecko Pro with `x-cg-pro-api-key` while the key is set and not past `CG_PRO_KEY_EXPIRES` (end of that day, UTC). A 401 or 403 pauses Pro for 10 minutes. Any Pro failure falls back to the public API, which sends `x-cg-demo-api-key` when `CG_DEMO_API_KEY` is set. Logs carry tier, status and path only.
+Calls CoinGecko Pro with `x-cg-pro-api-key` while the key is set and not past `CG_PRO_KEY_EXPIRES` (end of that day, UTC). A 401 or 403 pauses Pro for 10 minutes. Any Pro failure falls back to the public API, which sends `x-cg-demo-api-key` when `CG_DEMO_API_KEY` is set. Prices and charts call the two tiers one at a time so Jupiter and GeckoTerminal sit between them. Logs carry tier, status and path only.
+
+### `src/sources/keyless.js`
+
+The Jupiter and GeckoTerminal client. Each source has a sliding budget per isolate (Jupiter 5 calls per 10 s without a key, 10 with one; GeckoTerminal 5 a minute). A call over budget is skipped, never queued. A response with `x-ratelimit-remaining: 0` pauses the source until `x-ratelimit-reset`; a 429 pauses it for `Retry-After`, else 30 s doubling up to 10 minutes. Nothing is retried in the same request.
+
+Prices: the picked mint per symbol comes from Tokens variants, then an `ASSET_IDS` pin, then a Jupiter search (a verified token tagged `strict` whose symbol is the asset or its wrapped form, or for a stock a verified token tagged `xstocks` named `<SYMBOL>x`; the most liquid wins), kept a day with a KV last good copy. Mint searches never take the last free Jupiter call, so a cold isolate fills the remaining symbols on the next refreshes. One `/tokens/v2/search` call then returns every mint: `usdPrice`, `stats24h.priceChange` and `stats24h.buyVolume + sellVolume`; a token updated more than 10 minutes ago is skipped. The volume is the 24h on chain volume of that Solana mint, smaller than CoinGecko's all venue volume for BTC and ETH.
+
+Charts: the most traded pool of the mint over 24h with at least 100,000 USD reserve (kept a day), then its OHLCV in USD for that token (`minute` by 15, `hour`, `hour` by 4, `day`). The last close must be within 10% of the live spot price when one was seen in the last 10 minutes.
 
 ### `src/parse.js`
 
@@ -147,6 +159,9 @@ On Workers Paid: set `LAST_GOOD_EVERY_MIN` to 10 for fresher fallbacks, turn on 
 | `TOKENS_API_KEY` | secret | none | Tokens API key (server only) |
 | `CG_PRO_API_KEY` | secret | none | CoinGecko Pro key |
 | `CG_DEMO_API_KEY` | secret | none | CoinGecko Demo key for the public fallback |
+| `JUPITER_API_KEY` | secret | none | Jupiter free plan key (portal), sent as `x-api-key`; raises the Jupiter budget |
+| `JUPITER_PER_MINUTE` | var | `30` (`60` with a key) | Jupiter calls a minute per isolate, spread over 10 s windows |
+| `GECKOTERMINAL_PER_MINUTE` | var | `5` | GeckoTerminal calls a minute per isolate |
 | `CG_PRO_KEY_EXPIRES` | var | `2026-12-31` | last day the Pro key is used |
 | `RATE_LIMIT_PER_MINUTE` | var | `120` | per IP counter in each isolate |
 | `LAST_GOOD_EVERY_MIN` | var | `240` | least minutes between KV last good writes per key |
@@ -167,4 +182,16 @@ Locally the keys go in `.dev.vars`; in production they are Cloudflare secrets. S
 
 Never commit `.dev.vars`, never print a key and never put one in a URL. `/health` reports whether a key is configured and when it expires, never the key.
 
-The CoinGecko Pro key expires on 31 December 2026. After that every CoinGecko call uses the public API, then the last good values, without a deploy. CoinGecko refuses keyless calls from Cloudflare Workers (403), so set `CG_DEMO_API_KEY` (free Demo plan) to keep the fallback live.
+The CoinGecko Pro key expires on 31 December 2026. After that, without a deploy, prices come from Jupiter and charts from GeckoTerminal, then the CoinGecko public API, then the last good values. CoinGecko refuses keyless calls from Cloudflare Workers (403), so `/v1/market`, `/v1/odds`, `/v1/flow`, `/v1/crowding`, `/v1/mood` and the global, fear and greed and trending parts of `/v1/pulse` serve only last good values after that date (movers and stocks in `/v1/pulse` follow `/v1/prices`).
+
+## Sources
+
+| Source | Used for | Limit | Terms |
+| --- | --- | --- | --- |
+| CoinGecko Pro (`pro-api.coingecko.com`) | everything, first | plan quota | [API terms](https://www.coingecko.com/en/api_terms) |
+| Tokens API (`api.tokens.xyz`) | variants, mints, risk, icons; prices and candles when `MARKET_SOURCE` is unset | plan quota, 429 backoff | [tokens.xyz](https://tokens.xyz) |
+| Jupiter (`api.jup.ag/tokens/v2/search`) | prices fallback, mint search | keyless 0.5 calls a second (30 a minute) per IP; free key 1 a second; at most 100 mints a call | [SDK and API license](https://developers.jup.ag/docs/legal/sdk-api-license-agreement), [rate limits](https://developers.jup.ag/docs/api-rate-limit) |
+| GeckoTerminal (`api.geckoterminal.com/api/v2`) | charts fallback | public 30 a minute per IP in its guide, about 5 a minute and dynamic in CoinGecko's keyless docs; attribution required | [API terms](https://www.coingecko.com/en/api_terms), [keyless API](https://docs.coingecko.com/docs/keyless-public-api) |
+| CoinGecko public (`api.coingecko.com`) | last live fallback | refuses Cloudflare Workers without a Demo key | [API terms](https://www.coingecko.com/en/api_terms) |
+
+Jupiter asks for a free key in production; keyless use works but shares a per IP limit, and Workers share egress IPs. GeckoTerminal's keyless data must be credited to GeckoTerminal where it is shown. Pyth Hermes and Benchmarks were checked and left out: since 26 August 2026 price updates need a paid Pyth key (401 without one).

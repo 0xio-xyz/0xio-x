@@ -55,27 +55,48 @@ final class LendStore {
         #endif
         return snapshot?.position ?? .empty
     }
-    var byAddress: [PublicKey: KaminoReserve] { snapshot?.state.reserves ?? [:] }
+    var byAddress: [PublicKey: KaminoReserve] { snapshot?.byAddress ?? [:] }
+
+    func position(_ r: KaminoReserve) -> KaminoPosition {
+        #if DEBUG
+        if AppConfig.mockData, snapshot?.market(r.address)?.address == snapshot?.markets.first?.address { return position }
+        #endif
+        return snapshot?.position(r.address) ?? .empty
+    }
+
+    // The market closest to liquidation, for its liquidation price and the asset that moves it.
+    var weakest: KaminoPosition {
+        snapshot?.markets.map(\.position).filter { $0.health != nil }.min { $0.health! < $1.health! } ?? position
+    }
+
+    var marketPositions: [KaminoPosition] {
+        #if DEBUG
+        if AppConfig.mockData, snapshot != nil { return [position] }
+        #endif
+        return snapshot?.markets.map(\.position) ?? []
+    }
+
+    func label(_ r: KaminoReserve) -> String { snapshot?.label(r) ?? r.name }
 
     func reserve(_ key: String) -> KaminoReserve? {
-        if let k = PublicKey(base58: key), let r = snapshot?.state.reserves[k] { return r }
+        if let k = PublicKey(base58: key), let r = byAddress[k] { return r }
         return reserves.first { $0.name == key }
     }
 
     func price(_ r: KaminoReserve) -> Double { snapshot?.price(r.address) ?? r.marketPrice }
 
     var keepLamports: UInt64 {
-        guard let rent = snapshot?.state.rent else { return 0 }
+        guard let rent = snapshot?.rent else { return 0 }
         return 4 * PredictCosts.signatureFee + rent.exempt(KaminoProgram.obligationSize) + rent.exempt(KaminoProgram.userMetadataSize) + 2 * rent.exempt(165)
     }
 
     func wallet(_ r: KaminoReserve) -> Double { snapshot?.walletAmount(r, keepLamports: keepLamports) ?? 0 }
-    func capacity(_ side: LendSide, _ r: KaminoReserve) -> Double { position.capacity(side, r, price: price(r), wallet: wallet(r)) }
+    func capacity(_ side: LendSide, _ r: KaminoReserve) -> Double { position(r).capacity(side, r, price: price(r), wallet: wallet(r)) }
 
     func fits(_ side: LendSide, _ r: KaminoReserve) -> Bool {
-        guard let s = scope, let chain, let snap = snapshot else { return true }
+        guard let s = scope, let chain, let m = snapshot?.market(r.address) else { return true }
         do {
-            _ = try KaminoTx.build(scope: s, network: chain, side: side, reserve: r.address, amount: .exact(1), state: snap.state, referrer: config?.referrerKey,
+            _ = try KaminoTx.build(scope: s, network: chain, side: side, reserve: r.address, amount: .exact(1), state: m.state, referrer: config?.referrerKey,
                                    blockhash: r.address, solLamports: 1)
         } catch TransactionError.tooLarge { return false } catch {}
         return true
@@ -129,9 +150,9 @@ final class LendStore {
 
     func prepare(_ side: LendSide, key: String, value: Double, max: Bool) async throws -> PreparedLend {
         await refresh()
-        guard let s = scope, let chain, let source, let c = config, let snap = snapshot, let r = reserve(key) else { throw LendPrepareError.unavailable }
+        guard let s = scope, let chain, let source, let c = config, let snap = snapshot, let r = reserve(key), let m = snap.market(r.address) else { throw LendPrepareError.unavailable }
         guard !c.blocked || side == .withdraw || side == .repay else { throw LendPrepareError.blocked }
-        let p = snap.position
+        let p = m.position
         if KaminoPosition.sameAssetBlocked(side, reserve: r.address, position: p) { throw LendPrepareError.sameAsset }
         let cap = capacity(side, r)
         guard value > 0, value <= cap * 1.000001 || max else { throw side == .deposit || side == .repay ? LendPrepareError.notEnough(r.name) : LendPrepareError.overLimit }
@@ -142,7 +163,7 @@ final class LendStore {
         let wrap: UInt64 = !sol || side == .withdraw || side == .borrow ? 0 : amount == .all ? UInt64((owed * 1.001 * r.scale).rounded(.up)) + 1 : amount.raw
         let tx: KaminoTx
         do {
-            tx = try KaminoTx.build(scope: s, network: chain, side: side, reserve: r.address, amount: amount, state: snap.state, referrer: c.referrerKey,
+            tx = try KaminoTx.build(scope: s, network: chain, side: side, reserve: r.address, amount: amount, state: m.state, referrer: c.referrerKey,
                                     blockhash: try await source.blockhash(chain), solLamports: wrap)
         } catch TransactionError.tooLarge { throw LendPrepareError.tooLarge }
         guard snap.sol >= 2 * PredictCosts.signatureFee + tx.rent + wrap else { throw LendPrepareError.notEnoughSOL }
@@ -151,13 +172,13 @@ final class LendStore {
     }
 
     func submit(_ p: PreparedLend, bound: Scope?) async {
-        guard let chain, let source, let c = config, let snap = snapshot else { return }
+        guard let chain, let source, let c = config, let m = snapshot?.market(p.tx.reserve.address) else { return }
         let t = p.tx
         job = LendJob(side: t.side, reserve: t.reserve.address.base58, symbol: t.reserve.name, amount: p.shown, all: t.amount == .all, state: .pending)
         do {
             try t.assertScope(bound, network: chain)
             try t.assertScope(scope, network: chain)
-            let again = try KaminoTx.build(scope: t.scope, network: chain, side: t.side, reserve: t.reserve.address, amount: t.amount, state: snap.state,
+            let again = try KaminoTx.build(scope: t.scope, network: chain, side: t.side, reserve: t.reserve.address, amount: t.amount, state: m.state,
                                            referrer: c.referrerKey, blockhash: try await source.blockhash(chain), solLamports: p.solLamports)
             guard again.setup == t.setup, again.amount == t.amount, again.rent == t.rent else { throw TransactionError.scope }
             await send(again.message, payer: again.payer, chain: chain, source: source)
@@ -219,5 +240,5 @@ extension AppModel {
         let j = perps.jupiter
         return ChainPortfolio.perpValue(perps.entries, velocityCollateral: perps.collateral, pending: ChainPortfolio.jupiterPending(j.requests.map(\.1), book: j.book, now: j.now))
     }
-    var lendNames: [PublicKey: String] { lend.byAddress.mapValues(\.name) }
+    var lendKeys: [PublicKey: String] { lend.byAddress.mapValues(\.id) }
 }

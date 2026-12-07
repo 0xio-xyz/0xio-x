@@ -259,3 +259,59 @@ export function moodChart(raw, min = 7) {
   if (out.length < min) throw new BadData('mood chart too short');
   return out;
 }
+
+const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export function jupiterTokens(raw, mints, now, maxAgeMs) {
+  if (!Array.isArray(raw)) throw new BadData('jupiter');
+  const want = new Set(mints);
+  const out = {};
+  for (const t of raw) {
+    if (!want.has(t?.id)) continue;
+    const s = t.stats24h;
+    const price = num(t.usdPrice), change = num(s?.priceChange), buy = num(s?.buyVolume), sell = num(s?.sellVolume), at = Date.parse(t.updatedAt);
+    if (price === null || price <= 0 || change === null || change <= -100 || buy === null || buy < 0 || sell === null || sell < 0 || !Number.isFinite(at) || now - at > maxAgeMs) continue;
+    out[t.id] = { price, change, volume: buy + sell, liquidity: num(t.liquidity), updated_at: new Date(at).toISOString() };
+  }
+  if (!Object.keys(out).length) throw new BadData('jupiter empty');
+  return out;
+}
+
+export function jupiterMint(raw, query, kind) {
+  if (!Array.isArray(raw)) throw new BadData('jupiter search');
+  const q = query.toUpperCase();
+  const ok = raw.filter((t) => {
+    const sym = typeof t?.symbol === 'string' ? t.symbol.toUpperCase() : null;
+    if (!MINT.test(t?.id ?? '') || t.isVerified !== true || !Array.isArray(t.tags)) return false;
+    return kind === 'stock' ? t.tags.includes('xstocks') && sym === q : t.tags.includes('strict') && (sym === q || sym === 'W' + q);
+  });
+  const best = ok.sort((a, b) => (num(b.liquidity) ?? 0) - (num(a.liquidity) ?? 0))[0];
+  if (!best) throw new BadData('jupiter no mint');
+  return best.id;
+}
+
+export function geckoPool(raw, mint, minReserve = 100000) {
+  if (!Array.isArray(raw?.data)) throw new BadData('pools');
+  const id = 'solana_' + mint;
+  const best = raw.data
+    .map((p) => ({ pool: p?.attributes?.address, reserve: Number(p?.attributes?.reserve_in_usd), volume: Number(p?.attributes?.volume_usd?.h24), base: p?.relationships?.base_token?.data?.id, quote: p?.relationships?.quote_token?.data?.id }))
+    .filter((p) => MINT.test(p.pool ?? '') && (p.base === id || p.quote === id) && Number.isFinite(p.reserve) && p.reserve >= minReserve && Number.isFinite(p.volume) && p.volume > 0)
+    .sort((a, b) => b.volume - a.volume)[0];
+  if (!best) throw new BadData('no pool');
+  return { pool: best.pool, reserve_usd: best.reserve, volume_24h_usd: best.volume };
+}
+
+export function geckoOhlcv(raw, mint, min = 8) {
+  const list = raw?.data?.attributes?.ohlcv_list, m = raw?.meta;
+  if (!Array.isArray(list) || (m?.base?.address !== mint && m?.quote?.address !== mint)) throw new BadData('ohlcv');
+  const out = [];
+  let last = -Infinity;
+  for (const c of [...list].sort((a, b) => (num(a?.[0]) ?? 0) - (num(b?.[0]) ?? 0))) {
+    const t = num(c?.[0]), o = num(c?.[1]), h = num(c?.[2]), l = num(c?.[3]), cl = num(c?.[4]), v = num(c?.[5]);
+    if (t === null || t <= last || [o, h, l, cl].some((x) => x === null || x <= 0)) continue;
+    out.push([t * 1000, cl, v !== null && v >= 0 ? v : null, o, Math.max(h, o, cl), Math.min(l, o, cl)]);
+    last = t;
+  }
+  if (out.length < min) throw new BadData('ohlcv too short');
+  return out;
+}

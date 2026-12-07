@@ -34,7 +34,7 @@ struct ProfileView: View {
         if let c = model.catalog {
             let p = model.plainPortfolio, px = model.prices
             let parts = BalancePart.split(p, prices: px, catalog: c, perps: model.perpsValue).filter { AppConfig.privacyEnabled || $0.kind != .private }
-            let rows = Urgency.rows(p, prices: px, catalog: c, lending: model.lend.position, names: model.lendNames, quotes: model.perps.quotes)
+            let rows = Urgency.rows(p, prices: px, catalog: c, markets: model.lend.marketPositions, names: model.lendKeys, quotes: model.perps.quotes)
             let preds = model.predict.positions(at: model.now), worlds = model.predict.world.positions, redeemed = model.predict.world.recentRedemptions(model.now)
             if parts.isEmpty && p.positions.isEmpty && model.lend.position.isEmpty && preds.isEmpty && worlds.isEmpty {
                 VStack(spacing: 22) {
@@ -188,13 +188,13 @@ struct ProfileView: View {
             h2("Lending")
             Card {
                 ForEach(sup, id: \.reserve) { d in
-                    ProfileRow(icon: .glyph(.supply), title: "Deposited " + (rs[d.reserve]?.name ?? ""), value: Format.usd(d.value),
+                    ProfileRow(icon: .glyph(.supply), title: "Deposited " + (rs[d.reserve].map(store.label) ?? ""), value: Format.usd(d.value),
                                sub: Format.rate(rs[d.reserve]?.supplyAPY ?? 0) + " Earn APY") { model.tab = .lend; model.openLendMarket(d.reserve.base58) }
                 }
                 ForEach(debt, id: \.reserve) { b in
-                    ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + (rs[b.reserve]?.name ?? ""), value: Format.usd(b.value),
+                    ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + (rs[b.reserve].map(store.label) ?? ""), value: Format.usd(b.value),
                                sub: Format.rate(rs[b.reserve]?.borrowAPY ?? 0) + " Borrow APY",
-                               subValue: k.health.map { "Health " + String(format: "%.2f", $0) }, subColor: X.accent) { model.tab = .lend; model.openLendMarket(b.reserve.base58) }
+                               subValue: (rs[b.reserve].map(store.position) ?? k).health.map { "Health " + String(format: "%.2f", $0) }, subColor: X.accent) { model.tab = .lend; model.openLendMarket(b.reserve.base58) }
                 }
             }
         }
@@ -362,7 +362,7 @@ struct UrgentRow: View {
                 }
             } tap: { model.openPerp(p.symbol) }
         case let .lowHealth(s, v, h):
-            ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + s, value: Format.usd(v), sub: "Health " + String(format: "%.2f", h)) {
+            ProfileRow(icon: .glyph(.borrow), title: "Borrowed " + (model.lend.reserve(s).map(model.lend.label) ?? s), value: Format.usd(v), sub: "Health " + String(format: "%.2f", h)) {
                 RiskMeter(fill: Urgency.meterFill(distance: Urgency.healthDistance(h))).padding(.top, 6)
                 HStack(spacing: 8) { RowAct(title: "Repay") { model.sheet = .lend(.repay, s) } }.padding(.top, 8)
             } tap: { model.tab = .lend; model.openLendMarket(s) }

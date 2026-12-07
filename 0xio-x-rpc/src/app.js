@@ -1,6 +1,7 @@
 import pkg from '../package.json' with { type: 'json' };
 import { makeLimiter } from './ratelimit.js';
 import { createWorld } from './world.js';
+import { kaminoList, lendMarket, marketLabel, pickMarkets, supplyUsd } from './kamino.js';
 import { MARKET_SIZE, SORTS, STATUSES, b58encode, compact, decodeMarket, fromBase64, mintSupply, ordered, page, statusOf, tokenAmount } from './markets.js';
 
 export const NETWORKS = { mainnet: 'RPC_URL_MAINNET', devnet: 'RPC_URL_DEVNET' };
@@ -25,6 +26,9 @@ const RESERVE_SIZE = 8624;
 const MAX_LEND_MARKETS = 8;
 const MAX_RESERVES = 64;
 const LEND_TTL_MS = 5 * 60 * 1000;
+const LEND_LIST_TTL_MS = 6 * 3600 * 1000;
+const LEND_CANDIDATES = 32;
+const LEND_FANOUT = 4;
 const PAGE = 20;
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 const MAX_PAGE = 50;
@@ -413,7 +417,65 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now, sockets }) {
     if (base58Length(program) !== 32 || base58Length(referrer) !== 32) return null;
     if (markets.length === 0 || markets.length > MAX_LEND_MARKETS || markets.some((m) => base58Length(m) !== 32)) return null;
     const blocked = new Set((v('LEND_BLOCKED_COUNTRIES') || 'US').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean));
-    return { program, referrer, markets, blocked };
+    const list = v('LEND_LIST_URL'), metrics = v('LEND_METRICS_URL');
+    const discover = /^https:\/\/[^/?#]+\//.test(list) && /^https:\/\/[^/?#]+\/.*\{market\}/.test(metrics) ? { list, metrics } : null;
+    const limit = Math.min(MAX_LEND_MARKETS, Math.max(1, Number(v('LEND_MARKET_LIMIT')) || MAX_LEND_MARKETS));
+    const min = Number(v('LEND_MIN_SUPPLY_USD'));
+    return { program, referrer, markets, blocked, discover, limit, min: Number.isFinite(min) && min >= 0 ? min : 20_000_000 };
+  }
+
+  async function fetchJson(url) {
+    try {
+      const res = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function onChainMarkets(net, program, keys) {
+    const r = await upstream(net, 'getMultipleAccounts', [keys, { encoding: 'base64', commitment: 'confirmed' }]);
+    if (!Array.isArray(r?.value) || r.value.length !== keys.length) return null;
+    return new Map(keys.map((k, i) => [k, lendMarket(r.value[i], program)]));
+  }
+
+  async function sizes(cfg, list) {
+    const out = new Map();
+    for (let i = 0; i < list.length; i += LEND_FANOUT) {
+      await Promise.all(list.slice(i, i + LEND_FANOUT).map(async (m) => {
+        const s = supplyUsd(await fetchJson(cfg.discover.metrics.replace('{market}', m.address)));
+        if (s !== null) out.set(m.address, s);
+      }));
+    }
+    return out;
+  }
+
+  async function marketSet(net, cfg) {
+    const key = `${net}:${cfg.program}:set:${cfg.markets.join(',')}`;
+    const hit = lendCache.get(key);
+    if (hit && now() - hit.at < hit.ttl) return hit.value;
+    const good = lendCache.get(`${key}:good`)?.value ?? null;
+    const keep = (value, ttl) => {
+      lendCache.set(key, { at: now(), ttl, value });
+      if (ttl === LEND_LIST_TTL_MS || !cfg.discover) lendCache.set(`${key}:good`, { value });
+      return value;
+    };
+    const label = (list) => list.map((m, i) => ({ address: m.address, name: marketLabel(m.name, i === 0 && m.address === cfg.markets[0]) }));
+    const [anchor] = cfg.markets;
+    const base = await onChainMarkets(net, cfg.program, cfg.markets);
+    const owner = base?.get(anchor)?.owner;
+    if (!owner) return good;
+    if (cfg.discover) {
+      const list = kaminoList(await fetchJson(cfg.discover.list), owner)?.slice(0, LEND_CANDIDATES);
+      if (list?.length) {
+        const keys = pickMarkets(list, await sizes(cfg, list), { anchor, min: cfg.min });
+        const chain = keys.length > 1 ? await onChainMarkets(net, cfg.program, keys) : base;
+        const picked = chain ? keys.filter((k) => chain.get(k)?.owner === owner).slice(0, cfg.limit).map((k) => ({ address: k, name: chain.get(k).name })) : [];
+        if (picked[0]?.address === anchor) return keep(label(picked), LEND_LIST_TTL_MS);
+      }
+      if (good) return keep(good, LEND_TTL_MS);
+    }
+    return keep(label(cfg.markets.filter((k) => base.get(k)?.owner === owner).map((k) => ({ address: k, name: base.get(k).name }))), LEND_TTL_MS);
   }
 
   async function reservesOf(net, program, market) {
@@ -424,7 +486,7 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now, sockets }) {
       program,
       { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 0 }, filters: [{ dataSize: RESERVE_SIZE }, { memcmp: { offset: 32, bytes: market } }] },
     ]);
-    if (!Array.isArray(r)) return null;
+    if (!Array.isArray(r)) return lendCache.get(key)?.value ?? null;
     const list = [...new Set(r.map((e) => e?.pubkey).filter((k) => typeof k === 'string' && base58Length(k) === 32))].sort().slice(0, MAX_RESERVES);
     lendCache.set(key, { at: now(), value: list });
     return list;
@@ -433,11 +495,16 @@ export function createApp({ env, fetchImpl = fetch, now = Date.now, sockets }) {
   async function lend(net, country) {
     const cfg = lendConfig(net);
     if (!cfg || !upstreamUrl(net)) return json({ error: 'unavailable' }, 503);
+    const set = await marketSet(net, cfg);
+    if (!set) return json({ error: 'upstream' }, 502);
     const markets = [];
-    for (const address of cfg.markets) {
-      const reserves = await reservesOf(net, cfg.program, address);
-      if (!reserves) return json({ error: 'upstream' }, 502);
-      if (reserves.length) markets.push({ address, reserves });
+    for (const m of set) {
+      const reserves = await reservesOf(net, cfg.program, m.address);
+      if (!reserves) {
+        if (!markets.length && m === set[0]) return json({ error: 'upstream' }, 502);
+        continue;
+      }
+      if (reserves.length) markets.push({ ...m, reserves });
     }
     if (!markets.length) return json({ error: 'unavailable' }, 503);
     const blocked = !country || cfg.blocked.has(country.toUpperCase());

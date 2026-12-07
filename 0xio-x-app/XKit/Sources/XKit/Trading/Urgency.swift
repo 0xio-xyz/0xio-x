@@ -34,9 +34,18 @@ public enum Urgency {
     }
 
     public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, lending k: KaminoPosition, names: [PublicKey: String], quotes: [String: PositionQuote] = [:]) -> [MoneyRow] {
+        rows(p, prices: prices, catalog: c, markets: [k], names: names, quotes: quotes)
+    }
+
+    // One obligation per lending market, so each market's borrows carry that market's own health.
+    public static func rows(_ p: Portfolio, prices: Prices, catalog c: Catalog, markets: [KaminoPosition], names: [PublicKey: String], quotes: [String: PositionQuote] = [:]) -> [MoneyRow] {
         let base = rows(p.withoutLending, prices: prices, catalog: c, quotes: quotes)
         let hot = base.prefix { if case .position(_, _, _, true) = $0 { true } else { false } }
-        return Array(hot) + lowHealth(k, names: names) + base.dropFirst(hot.count)
+        let low = markets.flatMap { lowHealth($0, names: names) }.sorted { a, b in
+            guard case let .lowHealth(_, _, x) = a, case let .lowHealth(_, _, y) = b else { return false }
+            return x < y
+        }
+        return Array(hot) + low + base.dropFirst(hot.count)
     }
 
     public static func lowHealth(_ k: KaminoPosition, names: [PublicKey: String]) -> [MoneyRow] {

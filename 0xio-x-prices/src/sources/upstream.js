@@ -25,8 +25,8 @@ export function proState(env, state, now) {
 export function makeUpstream({ env, fetchImpl, now, timeoutMs = 8000 }) {
   const state = { proRejectedAt: null, last: null };
 
-  async function get(path) {
-    const tiers = proState(env, state, now()).usable ? ['pro', 'free'] : ['free'];
+  async function get(path, only = null) {
+    const tiers = (proState(env, state, now()).usable ? ['pro', 'free'] : ['free']).filter((t) => !only || t === only);
     let status = 0;
     for (const tier of tiers) {
       const headers = { accept: 'application/json', 'user-agent': '0xio-x-prices/1' };

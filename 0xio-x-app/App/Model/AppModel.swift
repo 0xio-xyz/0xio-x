@@ -618,7 +618,7 @@ final class AppModel {
         switch e {
         case .liquidationNear(let s, _, _, _, _), .filled(let s, _, _, _), .notFilled(let s, _), .price(let s, _, _, _), .funding(let s, _, _):
             if pushes.last != .perp(s) { openPerp(s) }
-        case .healthDropping, .lendWarn, .lendCritical, .lendRate: pushes = []; tab = .lend; if let k = lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
+        case .healthDropping, .lendWarn, .lendCritical, .lendRate: pushes = []; tab = .lend; if let k = lend.weakest.borrows.max(by: { $0.value < $1.value })?.reserve ?? lend.position.borrows.first?.reserve { openLendMarket(k.base58) }
         case .keeperFilled(let s, _, _, _, _), .keeperFailed(let s, _, _, _, _), .trigger(let s, _, _, _, _): if pushes.last != .perp(s) { openPerp(s) }
         case .predictWon(let m, _, _, _), .predictLost(let m, _, _, _, _), .predictSettled(let m, _, _), .predictStuck(let m, _, _, _): pushes = []; tab = .predict; openPredictMarket(m)
         case .arrived: pushes = []; tab = .profile

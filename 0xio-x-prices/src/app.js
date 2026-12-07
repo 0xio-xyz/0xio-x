@@ -7,14 +7,15 @@ import * as flowm from './feeds/flow.js';
 import * as odds from './feeds/odds.js';
 import * as parse from './parse.js';
 import { makeLimiter } from './edge/ratelimit.js';
+import { GECKOTERMINAL, JUPITER, makeKeyless, perMinute } from './sources/keyless.js';
 import { makeTokens, pool, sleep } from './sources/tokens.js';
 import { makeUpstream, proState } from './sources/upstream.js';
 
 export const RANGES = {
-  '1d': { days: 1, interval: '15m', ttlMs: 5 * 60 * 1000 },
-  '1w': { days: 7, interval: '1H', ttlMs: 10 * 60 * 1000 },
-  '1m': { days: 30, interval: '4H', ttlMs: 15 * 60 * 1000 },
-  '1y': { days: 365, interval: '1D', ttlMs: 15 * 60 * 1000 },
+  '1d': { days: 1, interval: '15m', gecko: 'minute?aggregate=15&limit=96', ttlMs: 5 * 60 * 1000 },
+  '1w': { days: 7, interval: '1H', gecko: 'hour?aggregate=1&limit=168', ttlMs: 10 * 60 * 1000 },
+  '1m': { days: 30, interval: '4H', gecko: 'hour?aggregate=4&limit=180', ttlMs: 15 * 60 * 1000 },
+  '1y': { days: 365, interval: '1D', gecko: 'day?aggregate=1&limit=365', ttlMs: 15 * 60 * 1000 },
 };
 const TTL = {
   prices: 15 * 1000,
@@ -32,10 +33,13 @@ const TTL = {
   flowStocks: 24 * 3600 * 1000,
   mood: 5 * 60 * 1000,
   moodChart: 60 * 60 * 1000,
+  mint: 24 * 3600 * 1000,
+  pool: 24 * 3600 * 1000,
 };
 const MAX_POINTS = 200;
 const SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 const FAN_OUT = 3;
+const MAX_CHART_GAP = 0.1;
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -49,7 +53,8 @@ function json(body, status = 200, extra = {}) {
 }
 
 const iso = (ms) => new Date(ms).toISOString();
-const source = (tier) => (tier === 'tokens' ? 'tokens' : tier === 'pro' ? 'coingecko-pro' : tier === 'free' ? 'coingecko-free' : 'cache');
+const OWN = new Set(['tokens', 'jupiter', 'geckoterminal']);
+const source = (tier) => (OWN.has(tier) ? tier : tier === 'pro' ? 'coingecko-pro' : tier === 'free' ? 'coingecko-free' : 'cache');
 const prec = (x, n = 8) => (Number.isFinite(x) ? Number(x.toPrecision(n)) : null);
 const shapeOdds = (o) => o && { odds: Number(o.odds.toFixed(4)), level: o.level, liq: prec(o.liq), away: Number(o.away.toFixed(3)) };
 const logoPath = (mint) => (mint ? `/v1/logo/${mint}` : null);
@@ -58,20 +63,26 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
   const assets = assetMap(env);
   const upstream = makeUpstream({ env, fetchImpl, now });
   const tokens = makeTokens({ env, fetchImpl, now, wait, random });
+  const jupKey = typeof env?.JUPITER_API_KEY === 'string' && env.JUPITER_API_KEY.length > 0;
+  const jupiter = makeKeyless({ name: 'jupiter', base: JUPITER, fetchImpl, now, perMinute: perMinute(env?.JUPITER_PER_MINUTE, jupKey ? 60 : 30), windowMs: 10 * 1000, headers: jupKey ? { 'x-api-key': env.JUPITER_API_KEY } : {} });
+  const gecko = makeKeyless({ name: 'geckoterminal', base: GECKOTERMINAL, fetchImpl, now, perMinute: perMinute(env?.GECKOTERMINAL_PER_MINUTE, 5) });
   const store = makeStore({ cache, kv, now, lastGoodEveryMs: Number(env?.LAST_GOOD_EVERY_MIN) > 0 ? Number(env.LAST_GOOD_EVERY_MIN) * 60 * 1000 : undefined });
   const logos = makeLogos({ fetchImpl, kv, now });
   const limiter = makeLimiter({ binding: env?.IP_LIMIT, perMinute: Number(env?.RATE_LIMIT_PER_MINUTE) || 120, now });
   const tokenPrices = () => env?.MARKET_SOURCE !== 'coingecko' && tokens.usable();
   const assetIds = [...new Set(Object.values(assets).map((a) => a.asset))];
   let lastServed = null;
+  const served = { prices: null, chart: null };
+  let spotSeen = null;
 
   const load = (path, fn) => async () => {
     const { data, tier } = await upstream.get(path);
     return { value: fn(data), tier };
   };
 
-  function track(e) {
+  function track(e, what) {
     lastServed = e.stale ? 'cache' : e.tier;
+    if (what) served[what] = lastServed;
     return e;
   }
 
@@ -87,6 +98,61 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
     } catch {
       return { spec, variants: null, pick: null, at: null, stale: false };
     }
+  }
+
+  async function mintOf(symbol, r) {
+    if (r.pick) return r.pick.variant.mint;
+    if (r.spec.mint) return r.spec.mint;
+    const q = r.spec.symbol ?? (r.spec.kind === 'stock' ? symbol + 'x' : symbol);
+    try {
+      return (await store.get(`jup:mint:${symbol}`, TTL.mint, async () => ({ value: parse.jupiterMint(await jupiter.get(`/tokens/v2/search?query=${encodeURIComponent(q)}`), q, r.spec.kind), tier: 'jupiter' }))).value;
+    } catch {
+      return null;
+    }
+  }
+
+  async function cachedMint(symbol) {
+    try {
+      return (await store.get(`jup:mint:${symbol}`, TTL.mint, async () => {
+        throw new parse.BadData('no slot');
+      })).value;
+    } catch {
+      return null;
+    }
+  }
+
+  async function coingeckoRows(rest, resolved, symbols, only) {
+    const ids = [...new Set(Object.values(rest).map((a) => a.cg))].join(',');
+    const { data, tier } = await upstream.get(`/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true`, only);
+    const out = {};
+    for (const [s, q] of Object.entries(parse.prices(data, rest).prices)) {
+      const mint = resolved[symbols.indexOf(s)].pick?.variant.mint ?? null;
+      out[s] = { ...q, id: assets[s].asset, mint, variant: null, source: source(tier), liquidity_usd: null, logo: logoPath(mint) };
+    }
+    return { rows: out, tier };
+  }
+
+  async function jupiterRows(rest, resolved, symbols) {
+    const mints = {};
+    // Mint searches share the Jupiter budget with the price call; one slot is always kept for it and the rest of the searches wait for a later refresh.
+    for (const s of Object.keys(rest)) {
+      const r = resolved[symbols.indexOf(s)];
+      const m = r.pick || r.spec.mint || jupiter.free() > 1 ? await mintOf(s, r) : await cachedMint(s);
+      if (m) mints[s] = m;
+    }
+    if (!Object.keys(mints).length) throw new parse.BadData('no mints');
+    const want = [...new Set(Object.values(mints))];
+    const q = parse.jupiterTokens(await jupiter.get(`/tokens/v2/search?query=${want.join(',')}`), want, now(), SNAPSHOT_MAX_AGE_MS);
+    const out = {};
+    for (const [s, mint] of Object.entries(mints)) {
+      const t = q[mint], v = resolved[symbols.indexOf(s)].pick?.variant;
+      if (!t) continue;
+      out[s] = {
+        id: assets[s].asset, kind: assets[s].kind, mint, variant: v?.mint === mint ? v.label ?? v.symbol : null, source: 'jupiter',
+        price: t.price, change_24h_pct: t.change, volume_24h_usd: t.volume, liquidity_usd: t.liquidity, updated_at: t.updated_at, logo: v?.mint === mint ? logoPath(mint) : null,
+      };
+    }
+    return { rows: out, tier: 'jupiter' };
   }
 
   async function loadPrices() {
@@ -115,18 +181,14 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
         });
       } catch {}
     }
-    const rest = Object.fromEntries(symbols.filter((s) => !out[s]).map((s) => [s, assets[s]]));
     let tier = fromTokens ? 'tokens' : null;
-    if (Object.keys(rest).length) {
+    for (const next of [(r) => coingeckoRows(r, resolved, symbols, 'pro'), (r) => jupiterRows(r, resolved, symbols), (r) => coingeckoRows(r, resolved, symbols, 'free')]) {
+      const rest = Object.fromEntries(symbols.filter((s) => !out[s]).map((s) => [s, assets[s]]));
+      if (!Object.keys(rest).length) break;
       try {
-        const ids = [...new Set(Object.values(rest).map((a) => a.cg))].join(',');
-        const { data, tier: t } = await upstream.get(`/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true`);
-        const p = parse.prices(data, rest);
-        for (const [s, q] of Object.entries(p.prices)) {
-          const mint = resolved[symbols.indexOf(s)].pick?.variant.mint ?? null;
-          out[s] = { ...q, id: assets[s].asset, mint, variant: null, source: source(t), liquidity_usd: null, logo: logoPath(mint) };
-        }
-        tier ??= t;
+        const { rows, tier: t } = await next(rest);
+        Object.assign(out, rows);
+        if (Object.keys(rows).length) tier ??= t;
       } catch {}
     }
     for (const [s, row] of Object.entries(aged)) {
@@ -135,11 +197,12 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
       tier ??= 'tokens';
     }
     if (!Object.keys(out).length) throw new parse.BadData('prices empty');
+    spotSeen = { at: now(), prices: out };
     return { value: { prices: out, missing: symbols.filter((s) => !out[s]) }, tier };
   }
 
   async function prices() {
-    const e = track(await store.get('prices', TTL.prices, loadPrices));
+    const e = track(await store.get('prices', TTL.prices, loadPrices), 'prices');
     const rows = e.stale ? Object.fromEntries(Object.entries(e.value.prices).map(([s, q]) => [s, { ...q, source: 'cache' }])) : e.value.prices;
     return json({ as_of: iso(e.at), stale: e.stale, source: source(e.stale ? 'cache' : e.tier), prices: rows, missing: e.value.missing }, 200, { 'cache-control': 'public, max-age=10' });
   }
@@ -159,9 +222,18 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
           return { value: { mint, interval: r.interval, volume: 'candle', points: parse.downsample(c, MAX_POINTS), candles: c.slice(-MAX_POINTS) }, tier: 'tokens' };
         } catch {}
       }
-      const { data, tier } = await upstream.get(`/coins/${a.cg}/market_chart?vs_currency=usd&days=${r.days}`);
-      return { value: { mint, interval: null, volume: 'rolling_24h', points: parse.downsample(parse.series(data), MAX_POINTS), candles: null }, tier };
-    }));
+      const coingecko = async (only) => {
+        const { data, tier } = await upstream.get(`/coins/${a.cg}/market_chart?vs_currency=usd&days=${r.days}`, only);
+        return { value: { mint, interval: null, volume: 'rolling_24h', points: parse.downsample(parse.series(data), MAX_POINTS), candles: null }, tier };
+      };
+      try {
+        return await coingecko('pro');
+      } catch {}
+      try {
+        return await geckoChart(symbol, r);
+      } catch {}
+      return coingecko('free');
+    }), 'chart');
     const v = e.value;
     return json({
       symbol, id: a.asset, mint: v.mint, range, interval: v.interval, as_of: iso(e.at), stale: e.stale, source: source(e.stale ? 'cache' : e.tier),
@@ -170,6 +242,16 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
       volume: v.volume,
       candles: v.candles ? v.candles.map((c) => [c[0], c[3], c[4], c[5], c[1], c[2]]) : null,
     }, 200, { 'cache-control': `public, max-age=${Math.floor(r.ttlMs / 2000)}` });
+  }
+
+  async function geckoChart(symbol, r) {
+    const mint = await mintOf(symbol, await resolve(symbol));
+    if (!mint) throw new parse.BadData('no mint');
+    const p = (await store.get(`gt:pool:${mint}`, TTL.pool, async () => ({ value: parse.geckoPool(await gecko.get(`/networks/solana/tokens/${mint}/pools?page=1`), mint), tier: 'geckoterminal' }))).value;
+    const c = parse.geckoOhlcv(await gecko.get(`/networks/solana/pools/${p.pool}/ohlcv/${r.gecko}&currency=usd&token=${mint}`), mint);
+    const spot = spotSeen && now() - spotSeen.at < SNAPSHOT_MAX_AGE_MS ? spotSeen.prices[symbol]?.price : null;
+    if (spot && Math.abs(c[c.length - 1][1] / spot - 1) > MAX_CHART_GAP) throw new parse.BadData('chart away from spot');
+    return { value: { mint, interval: r.interval, volume: 'candle', points: parse.downsample(c, MAX_POINTS), candles: c.slice(-MAX_POINTS) }, tier: 'geckoterminal' };
   }
 
   async function variants(symbol) {
@@ -541,14 +623,17 @@ export function createApp({ env, fetchImpl = fetch, cache = null, kv = null, now
     return json({
       status,
       version: pkg.version,
-      upstream: lastServed ?? (tokens.usable() ? 'tokens' : pro.usable ? 'pro' : 'free'),
+      upstream: lastServed ?? (tokens.usable() ? 'tokens' : pro.usable ? 'pro' : 'jupiter'),
+      served,
       tokens: t,
+      jupiter: { keyed: jupKey, ...jupiter.health() },
+      geckoterminal: gecko.health(),
       pro_key: {
         configured: pro.configured,
         expires: pro.expires,
         expired: pro.expired,
         paused_after_rejection: pro.rejected,
-        after_expiry: 'tokens for prices and charts, free public API for the rest, then last good cached values',
+        after_expiry: 'prices from Jupiter and charts from GeckoTerminal, then the CoinGecko public API, then last good cached values',
       },
       cache_age_s: ages,
       time: iso(now()),

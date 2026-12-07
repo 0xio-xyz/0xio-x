@@ -2,8 +2,9 @@ import Foundation
 
 public struct KaminoMarketConfig: Codable, Sendable, Equatable {
     public let address: String
+    public let name: String?
     public let reserves: [String]
-    public init(address: String, reserves: [String]) { self.address = address; self.reserves = reserves }
+    public init(address: String, name: String? = nil, reserves: [String]) { self.address = address; self.name = name; self.reserves = reserves }
 }
 
 public struct KaminoConfig: Codable, Sendable, Equatable {
@@ -19,7 +20,8 @@ public struct KaminoConfig: Codable, Sendable, Equatable {
 
     public var isValid: Bool {
         program == KaminoProgram.id.base58 && !network.isEmpty && (referrer.isEmpty || PublicKey(base58: referrer) != nil) && !markets.isEmpty && markets.count <= 8
-            && markets.allSatisfy { m in PublicKey(base58: m.address) != nil && !m.reserves.isEmpty && m.reserves.count <= 64 && m.reserves.allSatisfy { PublicKey(base58: $0) != nil } }
+            && Set(markets.map(\.address)).count == markets.count
+            && markets.allSatisfy { m in PublicKey(base58: m.address) != nil && (m.name?.count ?? 0) <= 32 && !m.reserves.isEmpty && m.reserves.count <= 64 && m.reserves.allSatisfy { PublicKey(base58: $0) != nil } }
     }
 
     public var referrerKey: PublicKey? { PublicKey(base58: referrer) }
@@ -53,17 +55,50 @@ public struct KaminoConfigStore: Sendable {
     }
 }
 
-public struct KaminoSnapshot: Sendable, Equatable {
-    public let scope: Scope
+public struct KaminoMarketSnapshot: Sendable, Equatable {
+    public let name: String
     public let state: KaminoChainState
     public let order: [PublicKey]
     public let prices: [PublicKey: Double]
+
+    public init(name: String, state: KaminoChainState, order: [PublicKey], prices: [PublicKey: Double]) {
+        self.name = name; self.state = state; self.order = order; self.prices = prices
+    }
+
+    public var address: PublicKey { state.market.address }
+    public var reserves: [KaminoReserve] { order.compactMap { state.reserves[$0] } }
+    public var position: KaminoPosition { KaminoPosition(state.obligation, reserves: state.reserves, prices: prices) }
+}
+
+// Every market keeps its own obligation: capacity, health after, the same asset rule and transactions use the reserve's own market.
+public struct KaminoSnapshot: Sendable, Equatable {
+    public let scope: Scope
+    public let markets: [KaminoMarketSnapshot]
     public let wallet: [PublicKey: UInt64]
     public let sol: UInt64
 
-    public var reserves: [KaminoReserve] { order.compactMap { state.reserves[$0] } }
-    public var position: KaminoPosition { KaminoPosition(state.obligation, reserves: state.reserves, prices: prices) }
-    public func price(_ r: PublicKey) -> Double { prices[r] ?? state.reserves[r]?.marketPrice ?? 0 }
+    public init(scope: Scope, markets: [KaminoMarketSnapshot], wallet: [PublicKey: UInt64], sol: UInt64) {
+        self.scope = scope; self.markets = markets; self.wallet = wallet; self.sol = sol
+    }
+
+    public init(scope: Scope, state: KaminoChainState, order: [PublicKey], prices: [PublicKey: Double], wallet: [PublicKey: UInt64], sol: UInt64) {
+        self.init(scope: scope, markets: [KaminoMarketSnapshot(name: "Main", state: state, order: order, prices: prices)], wallet: wallet, sol: sol)
+    }
+
+    public var reserves: [KaminoReserve] { markets.flatMap(\.reserves) }
+    public var byAddress: [PublicKey: KaminoReserve] { markets.reduce(into: [:]) { $0.merge($1.state.reserves) { a, _ in a } } }
+    public var position: KaminoPosition { .combined(markets.map(\.position)) }
+    public var rent: SolanaRent? { markets.first?.state.rent }
+
+    public func market(_ reserve: PublicKey) -> KaminoMarketSnapshot? { markets.first { $0.state.reserves[reserve] != nil } }
+    public func position(_ reserve: PublicKey) -> KaminoPosition { market(reserve)?.position ?? .empty }
+    public func price(_ r: PublicKey) -> Double { market(r).flatMap { $0.prices[r] ?? $0.state.reserves[r]?.marketPrice } ?? 0 }
+
+    public func label(_ r: KaminoReserve) -> String {
+        guard markets.count > 1, let m = market(r.address), !m.name.isEmpty,
+              markets.contains(where: { $0.address != m.address && $0.reserves.contains { $0.name == r.name } }) else { return r.name }
+        return r.name + " (" + m.name + ")"
+    }
 
     public func walletAmount(_ r: KaminoReserve, keepLamports: UInt64) -> Double {
         if r.mint == KaminoProgram.wrappedSOL { return Double(sol > keepLamports ? sol - keepLamports : 0) / r.scale }
@@ -82,46 +117,73 @@ public protocol KaminoChainSource: Sendable {
 }
 
 public enum KaminoLoader {
+    // One batched read for every market: the first market must load; another market is skipped when its account is missing, owned by another program or run by another market owner.
     public static func snapshot(_ source: any KaminoChainSource, scope: Scope, network: String, config c: KaminoConfig) async throws -> KaminoSnapshot {
-        guard PredictNetwork.chain(scope) == network, c.network == network, let owner = PublicKey(base58: scope.address), let mc = c.markets.first,
-              let marketKey = PublicKey(base58: mc.address), let obligationKey = KaminoProgram.obligation(owner: owner, market: marketKey),
-              let metaKey = KaminoProgram.userMetadata(owner) else { throw TransactionError.scope }
-        let reserveKeys = mc.reserves.compactMap { PublicKey(base58: $0) }
-        let head = try await source.owned(network, [marketKey] + reserveKeys)
-        guard head.count == reserveKeys.count + 1, let m = head[0], m.owner == KaminoProgram.id, let market = KaminoMarketState(address: marketKey, data: m.data) else { throw SolanaRPCError.badResponse }
-        var reserves: [PublicKey: KaminoReserve] = [:], order: [PublicKey] = []
-        for (i, k) in reserveKeys.enumerated() {
-            guard let a = head[i + 1], a.owner == KaminoProgram.id, let r = KaminoReserve(address: k, data: a.data), r.market == marketKey, r.active else { continue }
-            reserves[k] = r
-            order.append(k)
+        guard PredictNetwork.chain(scope) == network, c.network == network, let owner = PublicKey(base58: scope.address), let metaKey = KaminoProgram.userMetadata(owner) else { throw TransactionError.scope }
+        let configs: [(key: PublicKey, name: String, obligation: PublicKey, reserves: [PublicKey])] = c.markets.compactMap { mc in
+            guard let k = PublicKey(base58: mc.address), let o = KaminoProgram.obligation(owner: owner, market: k) else { return nil }
+            return (k, mc.name ?? "", o, mc.reserves.compactMap { PublicKey(base58: $0) })
         }
-        let oracles = Array(Set(order.flatMap { reserves[$0]!.oracles.accounts })).sorted { $0.base58 < $1.base58 }
+        guard configs.count == c.markets.count, !configs.isEmpty else { throw TransactionError.scope }
+        let headKeys = configs.flatMap { [$0.key] + $0.reserves }
+        let head = try await source.owned(network, headKeys)
+        guard head.count == headKeys.count else { throw SolanaRPCError.badResponse }
+        var loaded: [(key: PublicKey, name: String, obligation: PublicKey, market: KaminoMarketState, reserves: [PublicKey: KaminoReserve], order: [PublicKey])] = []
+        var at = 0
+        for mc in configs {
+            defer { at += mc.reserves.count + 1 }
+            guard let m = head[at], m.owner == KaminoProgram.id, let market = KaminoMarketState(address: mc.key, data: m.data),
+                  loaded.first.map({ $0.market.owner == market.owner }) ?? true else {
+                if loaded.isEmpty { throw SolanaRPCError.badResponse }
+                continue
+            }
+            var reserves: [PublicKey: KaminoReserve] = [:], order: [PublicKey] = []
+            for (i, k) in mc.reserves.enumerated() {
+                guard let a = head[at + 1 + i], a.owner == KaminoProgram.id, let r = KaminoReserve(address: k, data: a.data), r.market == mc.key, r.active else { continue }
+                reserves[k] = r
+                order.append(k)
+            }
+            loaded.append((mc.key, mc.name, mc.obligation, market, reserves, order))
+        }
+        let all = loaded.flatMap { l in l.order.map { l.reserves[$0]! } }
         let referrer = c.referrerKey
-        let atas = order.map { reserves[$0].flatMap { PublicKey.associatedTokenAddress(owner: owner, mint: $0.mint, tokenProgram: $0.tokenProgram) } }
-        let refStates = referrer.map { ref in order.compactMap { KaminoProgram.referrerTokenState(referrer: ref, reserve: $0) } } ?? []
-        let farms = order.flatMap { k in [reserves[k]!.farmCollateral, reserves[k]!.farmDebt].compactMap { $0.flatMap { KaminoProgram.farmUserState(farm: $0, obligation: obligationKey) } } }
-        let user = [obligationKey, metaKey, KaminoProgram.rent] + [referrer.flatMap(KaminoProgram.userMetadata)].compactMap { $0 } + atas.compactMap { $0 } + refStates + farms
-        let data = try await source.owned(network, oracles + user)
-        guard data.count == oracles.count + user.count else { throw SolanaRPCError.badResponse }
-        var raw: [PublicKey: [UInt8]] = [:], existing = Set<PublicKey>()
-        for (i, k) in (oracles + user).enumerated() { if let a = data[i] { raw[k] = a.data; existing.insert(k) } }
-        var prices: [PublicKey: Double] = [:]
-        for k in order { prices[k] = KaminoPrice.of(reserves[k]!, accounts: raw) }
-        var obligation: KaminoObligation?
-        if let a = data[oracles.count], a.owner == KaminoProgram.id { obligation = KaminoObligation(address: obligationKey, data: a.data) }
-        if let o = obligation { guard o.owner == owner, o.market == marketKey else { throw TransactionError.scope } }
-        let meta = data[oracles.count + 1].flatMap { $0.owner == KaminoProgram.id ? $0.data : nil }
-        guard let rent = SolanaRent(data[oracles.count + 2]?.data) else { throw SolanaRPCError.badResponse }
-        if let actual = obligation?.referrer ?? KaminoUserMetadata.referrer(meta), actual != referrer {
-            let states = order.compactMap { KaminoProgram.referrerTokenState(referrer: actual, reserve: $0) }
+        func unique(_ keys: [PublicKey]) -> [PublicKey] { var seen = Set<PublicKey>(); return keys.filter { seen.insert($0).inserted } }
+        let oracles = Array(Set(all.flatMap(\.oracles.accounts))).sorted { $0.base58 < $1.base58 }
+        let atas = all.map { PublicKey.associatedTokenAddress(owner: owner, mint: $0.mint, tokenProgram: $0.tokenProgram) }
+        let refStates = referrer.map { ref in all.compactMap { KaminoProgram.referrerTokenState(referrer: ref, reserve: $0.address) } } ?? []
+        let farms = loaded.flatMap { l in l.order.flatMap { k in [l.reserves[k]!.farmCollateral, l.reserves[k]!.farmDebt].compactMap { $0.flatMap { KaminoProgram.farmUserState(farm: $0, obligation: l.obligation) } } } }
+        let fixed = loaded.map(\.obligation) + [metaKey, KaminoProgram.rent]
+        let keys = unique(oracles + fixed + [referrer.flatMap(KaminoProgram.userMetadata)].compactMap { $0 } + atas.compactMap { $0 } + refStates + farms)
+        let data = try await source.owned(network, keys)
+        guard data.count == keys.count else { throw SolanaRPCError.badResponse }
+        var raw: [PublicKey: (owner: PublicKey, data: [UInt8])] = [:]
+        for (i, k) in keys.enumerated() { if let a = data[i] { raw[k] = a } }
+        var existing = Set(raw.keys)
+        let meta = raw[metaKey].flatMap { $0.owner == KaminoProgram.id ? $0.data : nil }
+        guard let rent = SolanaRent(raw[KaminoProgram.rent]?.data) else { throw SolanaRPCError.badResponse }
+        let bytes = raw.mapValues(\.data)
+        var obligations: [PublicKey: KaminoObligation] = [:]
+        for l in loaded {
+            guard let a = raw[l.obligation], a.owner == KaminoProgram.id, let o = KaminoObligation(address: l.obligation, data: a.data) else { continue }
+            guard o.owner == owner, o.market == l.key else { throw TransactionError.scope }
+            obligations[l.key] = o
+        }
+        let used = Set(loaded.compactMap { obligations[$0.key]?.referrer } + [KaminoUserMetadata.referrer(meta)].compactMap { $0 }).subtracting([referrer].compactMap { $0 })
+        if !used.isEmpty {
+            let states = unique(used.flatMap { ref in all.compactMap { KaminoProgram.referrerTokenState(referrer: ref, reserve: $0.address) } })
             for (k, a) in zip(states, try await source.owned(network, states)) where a != nil { existing.insert(k) }
         }
         var wallet: [PublicKey: UInt64] = [:]
-        for (i, k) in order.enumerated() { if let a = atas[i], let d = raw[a] { wallet[k] = TokenAccount.amount(d) } }
+        for (i, r) in all.enumerated() { if let a = atas[i], let d = bytes[a] { wallet[r.address] = TokenAccount.amount(d) } }
         let sol = try await source.balance(network, scope.address)
-        let state = KaminoChainState(market: market, reserves: reserves, obligation: obligation, userMetadata: KaminoUserMetadata.exists(meta),
-                                     userReferrer: KaminoUserMetadata.referrer(meta), existing: existing, rent: rent)
-        return KaminoSnapshot(scope: scope, state: state, order: order, prices: prices, wallet: wallet, sol: sol)
+        let markets = loaded.map { l in
+            var prices: [PublicKey: Double] = [:]
+            for k in l.order { prices[k] = KaminoPrice.of(l.reserves[k]!, accounts: bytes) }
+            let state = KaminoChainState(market: l.market, reserves: l.reserves, obligation: obligations[l.key], userMetadata: KaminoUserMetadata.exists(meta),
+                                         userReferrer: KaminoUserMetadata.referrer(meta), existing: existing, rent: rent)
+            return KaminoMarketSnapshot(name: l.name, state: state, order: l.order, prices: prices)
+        }
+        return KaminoSnapshot(scope: scope, markets: markets, wallet: wallet, sol: sol)
     }
 }
 

@@ -159,7 +159,7 @@ struct LendHero: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(.display)).tracking(-0.6).monospacedDigit()
                             .foregroundStyle(X.paper).lineLimit(1).minimumScaleFactor(0.8).frame(height: 64)
-                        Text(r.map { "Earn APY on " + $0.name } ?? " ").font(.x(.body)).foregroundStyle(X.inkUp)
+                        Text(r.map { "Earn APY on " + model.lend.label($0) } ?? " ").font(.x(.body)).foregroundStyle(X.inkUp)
                             .lineLimit(1).truncationMode(.tail).frame(height: 20)
                     }
                 }
@@ -212,7 +212,7 @@ struct LendFeatureCard: View {
                     UseDial(fraction: r?.utilization ?? 0, size: 46)
                 }
                 .frame(height: 46)
-                Text(r?.name ?? " ").font(.x(.body)).lineLimit(1).truncationMode(.tail).frame(height: 20).padding(.top, 10)
+                Text(r.map(model.lend.label) ?? " ").font(.x(.body)).lineLimit(1).truncationMode(.tail).frame(height: 20).padding(.top, 10)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         apy
@@ -255,7 +255,7 @@ struct LendGridCard: View {
                 if let r { LendLogo(name: r.name, size: 26) } else { Circle().fill(X.well).frame(width: 26, height: 26) }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 4) {
-                        Text(r?.name ?? " ").font(.x(.value, .semibold)).lineLimit(1).truncationMode(.tail)
+                        Text(r.map(model.lend.label) ?? " ").font(.x(.value, .semibold)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
                         Text(r.map { Format.apy($0.supplyAPY) } ?? " ").font(.x(.body)).fixedSize().layoutPriority(1)
                     }
@@ -283,7 +283,7 @@ struct LendMarketSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 LendLogo(name: r?.name ?? key, size: 52)
-                Text(r?.name ?? key).font(.x(.display)).lineLimit(1).truncationMode(.tail)
+                Text(r.map(store.label) ?? key).font(.x(.display)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
                 UseDial(fraction: r?.utilization ?? 0, size: 56)
             }
@@ -325,7 +325,7 @@ struct LendMarketSheet: View {
     }
 
     @ViewBuilder func actions(_ r: KaminoReserve) -> some View {
-        let p = model.lend.position, k = r.id
+        let p = model.lend.position(r), k = r.id
         let owes = p.borrow(r.address) > 1e-12, holds = p.deposit(r.address) > 0
         let other = p.deposits.contains { $0.reserve != r.address && (model.lend.byAddress[$0.reserve]?.canBeCollateral ?? false) }
         HStack(spacing: 8) {

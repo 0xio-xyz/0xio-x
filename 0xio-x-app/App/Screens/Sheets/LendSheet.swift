@@ -38,14 +38,14 @@ struct LendSheet: View {
             let k = r.name, price = store.price(r), digits = LendFmt.digits(r, price: price)
             let cap = store.capacity(side, r)
             let capLabel = switch side { case .deposit: "Wallet"; case .withdraw: "Withdrawable"; case .borrow: "Available to borrow"; case .repay: "Owed" }
-            let after = store.position.after(side, r, amount: amount, price: price)
-            let showH = side == .borrow || side == .repay || (side == .withdraw && store.position.health != nil)
-            let blocked = KaminoPosition.sameAssetBlocked(side, reserve: r.address, position: store.position)
+            let p = store.position(r), after = p.after(side, r, amount: amount, price: price)
+            let showH = side == .borrow || side == .repay || (side == .withdraw && p.health != nil)
+            let blocked = KaminoPosition.sameAssetBlocked(side, reserve: r.address, position: p)
             let fits = store.fits(side, r)
             ZStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(side.title + " " + k).font(.x(.title)).lineLimit(1).padding(.top, 30)
-                    line(capLabel, LendFmt.q(side == .repay ? store.position.borrow(r.address) : side == .deposit ? store.wallet(r) : cap, k))
+                    Text(side.title + " " + store.label(r)).font(.x(.title)).lineLimit(1).truncationMode(.tail).padding(.top, 30)
+                    line(capLabel, LendFmt.q(side == .repay ? p.borrow(r.address) : side == .deposit ? store.wallet(r) : cap, k))
                     if side == .deposit && store.wallet(r) <= 0 {
                         PrimaryButton(title: "Add cash") { model.sheet = .cash }
                     } else {
@@ -151,7 +151,7 @@ struct LendSheet: View {
             KVCard {
                 KVRow(side.title, (all ? "All, about " : "") + Format.group(shown, digits: digits) + " " + k)
                 if side == .withdraw { KVRow("Collateral tokens", rv.map { if case .exact(let c) = $0.amount { Format.group(Double(c), digits: 0) } else { "All" } } ?? " ") }
-                if side == .borrow || side == .repay || store.position.health != nil { KVRow("Health after", rv.map { LendFmt.h($0.healthAfter) } ?? " ") }
+                if side == .borrow || side == .repay || (r.map { store.position($0).health != nil } ?? false) { KVRow("Health after", rv.map { LendFmt.h($0.healthAfter) } ?? " ") }
                 KVRow("Network fee", PredictFormat.sol(PredictCosts.signatureFee) + " SOL")
                 KVRow("Account setup", rv.map { PredictFormat.sol($0.rent) + " SOL" } ?? " ")
                 KVRow("Reserve", PredictFormat.mid(rv?.reserve ?? r?.id ?? ""), mono: true)
@@ -220,15 +220,15 @@ struct CollateralPick: View {
 
     var body: some View {
         let store = model.lend, target = store.reserve(key)
-        let wal = store.reserves.filter { $0.address != target?.address && $0.canBeCollateral && store.wallet($0) > 0 && store.position.borrow($0.address) <= 1e-12 }
+        let wal = store.reserves.filter { $0.market == target?.market && $0.address != target?.address && $0.canBeCollateral && store.wallet($0) > 0 && store.position($0).borrow($0.address) <= 1e-12 }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Collateral for " + (target?.name ?? key)).font(.x(.title)).lineLimit(1).padding(.top, 30)
+            Text("Collateral for " + (target.map(store.label) ?? key)).font(.x(.title)).lineLimit(1).padding(.top, 30)
             if wal.isEmpty {
                 PrimaryButton(title: "Add cash") { model.sheet = .cash }
             } else {
                 VStack(spacing: 0) {
                     ForEach(wal) { r in
-                        row("Deposit " + r.name, LendFmt.q(store.wallet(r), r.name)) { model.sheet = .lend(.deposit, r.id) }
+                        row("Deposit " + store.label(r), LendFmt.q(store.wallet(r), r.name)) { model.sheet = .lend(.deposit, r.id) }
                     }
                 }
                 .padding(.vertical, 4).raised(20)

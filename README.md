@@ -12,7 +12,9 @@
 
 # 0xio X
 
-Self-custody iOS app on Solana for trading, predicting, lending and borrowing tokenized stocks, ETH, BTC and SOL, with home screen widgets and Dynamic Island alerts fed by CoinGecko. Keys live in an embedded wallet on the phone, 0xio never holds funds, and every transaction is reviewed before it is signed.
+0xio X is a self-custody financial application for iOS. Users can trade tokenized stocks and crypto assets, trade perpetual contracts, use prediction markets, lend assets, and borrow assets.
+
+0xio X is a standalone application developed by 0XIO LABS PTE. LTD., operating independently from and outside the existing 0xio ecosystem.
 
 - **Version:** 0.1.0
 - **Platform:** iOS 17 or later
